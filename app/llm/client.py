@@ -4,6 +4,7 @@
 retry-политика, таймаут, различие ошибок 429/5xx/4xx — всё здесь.
 Сервисы вызывают run_agent() и не знают про провайдера.
 """
+
 import asyncio
 import random
 
@@ -18,6 +19,7 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpe
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.llm.hooks import LLMCallHooks
 
 log = get_logger(__name__)
 
@@ -28,7 +30,6 @@ def setup_llm() -> None:
     """Инициализация OpenAI-compatible клиента (LM Studio / OpenRouter / Z.ai).
 
     Вызывается один раз на процесс. Идемпотентна.
-    Подсказка: см. Занятие 1, практика §2 — те же четыре вызова.
     """
     global _client_configured
 
@@ -53,9 +54,6 @@ def _retryable(exc: Exception) -> bool:
 
     4xx (кроме 429) — ошибка запроса, повтор бессмыслен.
     """
-    # TODO(шаг 1): isinstance-проверки:
-    #   APIConnectionError, APITimeoutError -> True
-    #   APIStatusError -> status_code == 429 или >= 500
     if isinstance(exc, (APIConnectionError, APITimeoutError, TimeoutError)):
         return True
 
@@ -66,28 +64,29 @@ def _retryable(exc: Exception) -> bool:
 
 
 async def run_agent(agent: Agent, prompt: str):
-    """Запустить агента с ретраями: экспоненциальная задержка + jitter.
-
-    Ретраится только вызов LLM — не вся бизнес-задача (это работа очереди/workflow).
-    """
-    # TODO(шаг 1): цикл по attempt от 1 до settings.llm_max_retries:
-    #   try: return (await asyncio.wait_for(Runner.run(agent, prompt),
-    #              timeout=settings.llm_timeout_s)).final_output
-    #   except Exception as exc:
-    #     - последняя попытка или not _retryable(exc) -> raise
-    #     - иначе: delay = min(2**attempt * 0.5, 8.0) * (1 + random.random() * 0.25),
-    #       log.warning("llm_call_retry", ...), await asyncio.sleep(delay)
+    """Запустить агента с ретраями: экспоненциальная задержка + jitter."""
     setup_llm()
 
     max_retries = settings.llm_max_retries
 
     for attempt in range(1, max_retries + 1):
         try:
+            hooks = LLMCallHooks()
+
             result = await asyncio.wait_for(
-                Runner.run(agent, prompt),
+                Runner.run(agent, prompt, hooks=hooks),
                 timeout=settings.llm_timeout_s,
             )
+
+            log.info(
+                "llm_agent_completed",
+                agent=agent.name,
+                model=agent.model,
+                attempt=attempt,
+            )
+
             return result.final_output
+
         except Exception as exc:
             if attempt == max_retries or not _retryable(exc):
                 log.error(
@@ -98,7 +97,9 @@ async def run_agent(agent: Agent, prompt: str):
                 )
                 raise
 
-            delay = min(2**attempt * 0.5, 8.0) * (1 + random.random() * 0.25)
+            delay = min(2**attempt * 0.5, 8.0) * (
+                1 + random.random() * 0.25
+            )
 
             log.warning(
                 "llm_call_retry",

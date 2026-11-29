@@ -85,7 +85,7 @@ def test_run_agent_retries_on_429(monkeypatch):
 
     class FakeRunner:
         @staticmethod
-        async def run(agent, prompt):
+        async def run(agent, prompt, *, hooks=None):
             calls["n"] += 1
             if calls["n"] == 1:
                 raise err
@@ -96,6 +96,7 @@ def test_run_agent_retries_on_429(monkeypatch):
 
     class FakeAgent:
         name = "test"
+        model = "qwen2.5:3b"
 
     monkeypatch.setattr(llm_client, "setup_llm", lambda: None)
     monkeypatch.setattr(llm_client, "Runner", FakeRunner)
@@ -117,12 +118,13 @@ def test_run_agent_no_retry_on_4xx(monkeypatch):
 
     class FakeRunner:
         @staticmethod
-        async def run(agent, prompt):
+        async def run(agent, prompt, *, hooks=None):
             calls["n"] += 1
             raise err
 
     class FakeAgent:
         name = "test"
+        model = "qwen2.5:3b"
 
     monkeypatch.setattr(llm_client, "setup_llm", lambda: None)
     monkeypatch.setattr(llm_client, "Runner", FakeRunner)
