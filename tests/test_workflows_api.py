@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
 from app.main import app
 from app.routers import workflows
@@ -311,3 +312,64 @@ def test_workflow_result_missing(
     assert response.json() == {
         "detail": "Job result is not available",
     }
+
+def test_start_workflow_passes_context(client, monkeypatch):
+    job_id = "test-context-job"
+    document_ids = ["550e8400-e29b-41d4-a716-446655440000"]
+    product_hint = "Электрический чайник"
+
+    monkeypatch.setattr(
+        workflows.jobs_repo,
+        "create_job_with_connection",
+        Mock(return_value=(job_id, True)),
+    )
+
+    temporal_client = Mock()
+    temporal_client.start_workflow = AsyncMock()
+
+    monkeypatch.setattr(
+        workflows,
+        "_client",
+        AsyncMock(return_value=temporal_client),
+    )
+
+    with capture_logs() as logs:
+        response = client.post(
+            "/workflows",
+            json={
+                "document_ids": document_ids,
+                "product_hint": product_hint,
+            },
+        )
+
+    assert response.status_code == 202
+    assert response.json() == {
+        "id": job_id,
+        "status": "pending",
+    }
+
+    request_id = response.headers["X-Request-ID"]
+    assert request_id
+    job_logs = [
+        entry
+        for entry in logs
+        if entry["event"] == "document_card_job_received"
+    ]
+
+    assert len(job_logs) == 1
+    assert job_logs[0]["request_id"] == request_id
+    assert job_logs[0]["job_id"] == job_id
+    assert job_logs[0]["created"] is True
+    assert job_logs[0]["log_level"] == "info"
+
+    temporal_client.start_workflow.assert_awaited_once_with(
+        "DocumentCardWorkflow",
+        args=[
+            document_ids,
+            product_hint,
+            job_id,
+            request_id,
+        ],
+        id=job_id,
+        task_queue=workflows.settings.temporal_task_queue,
+    )

@@ -254,6 +254,7 @@ class DocumentCardWorkflow:
         document_ids: list[str],
         product_hint: str | None,
         job_id: str,
+        request_id: str | None = None,
     ) -> None:
         await self._set_job_status(job_id, "retrieving")
 

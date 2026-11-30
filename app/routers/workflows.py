@@ -1,6 +1,6 @@
 """Temporal-вариант через FastAPI: старт workflow, статус, сигналы."""
-
-from fastapi import APIRouter, Header, HTTPException
+import structlog
+from fastapi import APIRouter, Header, HTTPException, Request
 from temporalio.client import Client
 
 from app.core.config import settings
@@ -8,7 +8,7 @@ from app.repositories import jobs as jobs_repo
 from app.schemas import DocumentGenerationIn
 
 router = APIRouter(tags=["workflows"])
-
+logger = structlog.get_logger(__name__)
 
 async def _client() -> Client:
     return await Client.connect(settings.temporal_host)
@@ -48,6 +48,7 @@ async def _submit_human_decision(
 @router.post("/workflows", status_code=202)
 async def start_workflow(
     body: DocumentGenerationIn,
+    request: Request,
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -63,7 +64,12 @@ async def start_workflow(
             status_code=409,
             detail=str(exc),
         ) from exc
-
+    logger.info(
+        "document_card_job_received",
+        request_id=request.state.request_id,
+        job_id=job_id,
+        created=created,
+    )
     if created:
         client = await _client()
 
@@ -73,6 +79,7 @@ async def start_workflow(
                 body.document_ids,
                 body.product_hint,
                 job_id,
+                request.state.request_id,
             ],
             id=job_id,
             task_queue=settings.temporal_task_queue,

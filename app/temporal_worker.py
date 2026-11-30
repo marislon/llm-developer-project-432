@@ -21,6 +21,7 @@ from app.temporal.activities import (
     update_job_status_activity,
     validate_sources_activity,
 )
+from app.temporal.interceptors import ContextInterceptor
 from app.temporal.workflows import (
     CardWorkflow,
     DocumentCardWorkflow,
@@ -40,6 +41,7 @@ async def main():
             client,
             task_queue=settings.temporal_task_queue,
             activity_executor=executor,
+            interceptors=[ContextInterceptor()],
             workflows=[CardWorkflow, DocumentWorkflow, DocumentCardWorkflow],
             workflow_failure_exception_types=[ApplicationError],
             activities=[

@@ -3,6 +3,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from structlog.contextvars import get_contextvars
 from temporalio import activity
 from temporalio.client import WorkflowExecutionStatus, WorkflowFailureError
 from temporalio.exceptions import ApplicationError
@@ -12,6 +13,7 @@ from temporalio.worker import Worker
 from app.repositories import jobs as jobs_repo
 from app.schemas import CardDraft, CritiqueReport, SourceReference
 from app.temporal.activities import update_job_status_activity
+from app.temporal.interceptors import ContextInterceptor
 from app.temporal.workflows import DocumentCardWorkflow
 
 
@@ -481,3 +483,94 @@ async def test_document_card_workflow_context_failure(db_pool):
                 assert saved_job["attempts"] == 0
                 assert saved_job["result"] is None
                 assert saved_job["error"] == "Не удалось получить RAG-контекст"
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_document_card_workflow_propagates_context(db_pool):
+    request_id = str(uuid.uuid4())
+
+    job_id, created = jobs_repo.create_job_with_connection(
+        payload={
+            "document_ids": ["document-1"],
+            "product_hint": "Электрический чайник",
+        },
+        idempotency_key=f"context-test-{uuid.uuid4().hex}",
+    )
+
+    assert created is True
+
+    captured_contexts = []
+    captured_sync_contexts = []
+
+    @activity.defn(name="retrieve_context_activity")
+    def capture_sync_context_activity(
+        document_ids: list[str],
+        product_hint: str | None = None,
+    ) -> dict:
+        captured_sync_contexts.append(get_contextvars())
+
+        text = "Электрический чайник. Мощность: 2200 Вт."
+
+        return {
+            "text": text,
+            "fragment_ids": ["fragment-1"],
+            "size": len(text),
+        }
+    @activity.defn(name="generate_from_context_activity")
+    async def capture_context_activity(
+        context: str,
+        product_hint: str | None = None,
+        feedback: list[str] | None = None,
+    ) -> str:
+        captured_contexts.append(get_contextvars())
+
+        return await mock_generate_from_context_activity(
+            context,
+            product_hint,
+            feedback,
+        )
+
+    async with await WorkflowEnvironment.start_local() as env:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            async with Worker(
+                env.client,
+                task_queue="context-test",
+                workflows=[DocumentCardWorkflow],
+                activity_executor=executor,
+                interceptors=[ContextInterceptor()],
+                activities=[
+                    capture_sync_context_activity,
+                    capture_context_activity,
+                    mock_validate_sources_activity,
+                    mock_critique_from_context_activity,
+                    update_job_status_activity,
+                ],
+                workflow_failure_exception_types=[ApplicationError],
+            ):
+                handle = await env.client.start_workflow(
+                    DocumentCardWorkflow.run,
+                    args=[
+                        ["document-1"],
+                        "Электрический чайник",
+                        job_id,
+                        request_id,
+                    ],
+                    id=job_id,
+                    task_queue="context-test",
+                )
+
+                await asyncio.wait_for(
+                    handle.result(),
+                    timeout=30.0,
+                )
+
+    assert len(captured_contexts) == 1
+    assert captured_contexts[0]["request_id"] == request_id
+    assert captured_contexts[0]["job_id"] == job_id
+    assert len(captured_sync_contexts) == 1
+    assert captured_sync_contexts[0]["request_id"] == request_id
+    assert captured_sync_contexts[0]["job_id"] == job_id
+
+    saved_job = jobs_repo.get_job_by_id(job_id)
+    assert saved_job is not None
+    assert saved_job["status"] == "approved"

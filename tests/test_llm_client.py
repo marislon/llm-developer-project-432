@@ -5,7 +5,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from agents import Agent
-from structlog.contextvars import bound_contextvars
+from structlog.contextvars import bound_contextvars, merge_contextvars
+from structlog.testing import capture_logs
 
 from app.llm import client
 
@@ -317,3 +318,55 @@ async def test_run_agent_returns_output_when_pricing_fails(
     runner_mock.assert_awaited_once()
     pricing_mock.assert_called_once()
     record_mock.assert_not_called()
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_run_agent_logs_call_context(
+    monkeypatch, anyio_backend
+):
+    agent = Agent(
+        name="TestAgent",
+        model="qwen2.5:3b",
+    )
+
+    monkeypatch.setattr(client, "setup_llm", Mock())
+
+    monkeypatch.setattr(
+        client.Runner,
+        "run",
+        make_runner_mock(),
+    )
+
+    monkeypatch.setattr(
+        "app.llm.hooks.record_llm_call",
+        Mock(),
+    )
+
+    with bound_contextvars(
+        request_id="test-request",
+        job_id="test-job",
+    ), capture_logs(
+        processors=[merge_contextvars]
+    ) as logs:
+        output = await client.run_agent(
+            agent, "Test prompt"
+        )
+
+    assert output == "Test output"
+
+    call_logs = [
+        entry
+        for entry in logs
+        if entry["event"] == "llm_call_completed"
+    ]
+
+    assert len(call_logs) == 1
+
+    entry = call_logs[0]
+
+    assert entry["request_id"] == "test-request"
+    assert entry["job_id"] == "test-job"
+    assert entry["model"] == "qwen2.5:3b"
+    assert isinstance(entry["duration_ms"], int)
+    assert entry["duration_ms"] >= 0
+    assert entry["log_level"] == "info"
