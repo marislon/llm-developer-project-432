@@ -1,5 +1,6 @@
 """Тесты пайплайна с mock-агентами: без LM Studio и без сети."""
 import asyncio
+import json
 
 import pytest
 
@@ -30,8 +31,10 @@ def fake_llm(monkeypatch):
     """Подменяем run_agent: сценарий задаётся тестом."""
     calls = {"n": 0}
     scenario: list = []
+    models: list[str] = []
 
     async def fake_run(agent, prompt):
+        models.append(agent.model)
         result = scenario[calls["n"]]
         calls["n"] += 1
         if isinstance(result, Exception):
@@ -39,7 +42,11 @@ def fake_llm(monkeypatch):
         return result
 
     monkeypatch.setattr(steps, "run_agent", fake_run)
-    return {"scenario": scenario, "calls": calls}
+    return {
+        "scenario": scenario,
+        "calls": calls,
+        "models": models,
+    }
 
 
 def test_extract_parses_json_with_markdown_fencing(fake_llm):
@@ -168,3 +175,88 @@ def test_pipeline_sparse_supplier_data(fake_llm):
     assert result.confidence < 0.7
     assert attempts == 1
     assert verdict == "approved"
+
+def test_pipeline_two_model_policy(fake_llm, monkeypatch):
+    monkeypatch.setattr(
+        steps.extractor_agent, "model", "test-cheap-model"
+    )
+    monkeypatch.setattr(
+        steps.generator_agent, "model", "test-main-model"
+    )
+    monkeypatch.setattr(
+        steps.critic_agent, "model", "test-cheap-model"
+    )
+
+    fake_llm["scenario"] += [
+        _facts(),
+        _draft().model_dump_json(),
+        CritiqueReport(verdict="approve"),
+    ]
+
+    draft, attempts, verdict = asyncio.run(
+        pipeline.run_pipeline("текст поставщика")
+    )
+
+    assert verdict == "approved"
+    assert attempts == 1
+    assert draft is not None
+
+    assert fake_llm["models"] == [
+        "test-cheap-model",
+        "test-main-model",
+        "test-cheap-model",
+    ]
+
+def test_healing_uses_cheap_model(fake_llm, monkeypatch):
+    monkeypatch.setattr(
+        steps.generator_agent, "model", "test-main-model"
+    )
+    monkeypatch.setattr(
+        steps.settings, "llm_cheap_model", "test-cheap-model"
+    )
+
+    fake_llm["scenario"] += [
+        "Невалидный JSON",
+        _draft().model_dump_json(),
+    ]
+
+    draft = asyncio.run(steps.generate(_facts()))
+
+    assert draft == _draft()
+    assert fake_llm["calls"]["n"] == 2
+
+    assert fake_llm["models"] == [
+        "test-main-model",
+        "test-cheap-model",
+    ]
+
+    assert steps.generator_agent.model == "test-main-model"
+
+
+def test_field_repair_uses_cheap_model(fake_llm, monkeypatch):
+    monkeypatch.setattr(
+        steps.generator_agent, "model", "test-main-model"
+    )
+    monkeypatch.setattr(
+        steps.settings, "llm_cheap_model", "test-cheap-model"
+    )
+
+    invalid_draft = _draft().model_dump()
+    invalid_draft["confidence"] = 1.5
+
+    fake_llm["scenario"] += [
+        json.dumps(invalid_draft, ensure_ascii=False),
+        '{"confidence": 0.8}',
+    ]
+
+    draft = asyncio.run(steps.generate(_facts()))
+
+    assert draft == _draft()
+    assert fake_llm["calls"]["n"] == 2
+
+    assert fake_llm["models"] == [
+        "test-main-model",
+        "test-cheap-model",
+    ]
+
+    assert steps.generator_agent.model == "test-main-model"

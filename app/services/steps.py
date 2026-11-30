@@ -24,6 +24,7 @@ from app.agents.prompts import (
     rag_generator_agent,
     rag_generator_prompt,
 )
+from app.core.config import settings
 from app.core.logging import get_logger
 from app.llm.client import run_agent
 from app.schemas import CardDraft, CritiqueReport, SupplierFacts
@@ -150,8 +151,12 @@ async def _generate_with_healing(
                     validation_error=str(exc),
                 )
 
+            repair_agent = agent.clone(
+                model=settings.llm_cheap_model,
+            )
+
             invalid_response = str(
-                await run_agent(agent, repair_request)
+                await run_agent(repair_agent, repair_request)
             )
 
 async def generate_from_context(
