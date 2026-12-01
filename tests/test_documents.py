@@ -10,7 +10,10 @@ from fastapi.testclient import TestClient
 
 from app.core.config import settings
 from app.main import app
-from app.repositories.documents import update_document_status
+from app.repositories.documents import (
+    get_indexed_document_by_filename,
+    update_document_status,
+)
 
 
 @pytest.fixture
@@ -344,3 +347,126 @@ def test_docx_text_and_table_preserved():
     for block, expected in zip(table_rows, expected_rows):
         for value in expected:
             assert value in block.text
+
+def test_get_indexed_document_by_filename():
+    document_id = str(uuid4())
+    filename = f"metrics_test_{uuid4().hex}.pdf"
+
+    with psycopg.connect(settings.database_url) as conn:
+        try:
+            conn.execute(
+                """
+                INSERT INTO documents (
+                    id, filename, ext, size_bytes,
+                    sha256, storage_path, status
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    document_id,
+                    filename,
+                    ".pdf",
+                    100,
+                    uuid4().hex,
+                    f"test/{filename}",
+                    "indexed",
+                ),
+            )
+
+            result = get_indexed_document_by_filename(
+                conn,
+                filename,
+            )
+
+            assert result == document_id
+
+        finally:
+            conn.rollback()
+
+def test_get_indexed_document_by_filename_not_found():
+    filename = f"missing_{uuid4().hex}.pdf"
+
+    with psycopg.connect(settings.database_url) as conn:
+        result = get_indexed_document_by_filename(
+            conn,
+            filename,
+        )
+
+        assert result is None
+
+def test_get_indexed_document_by_filename_not_indexed():
+    document_id = str(uuid4())
+    filename = f"not_indexed_{uuid4().hex}.pdf"
+
+    with psycopg.connect(settings.database_url) as conn:
+        try:
+            conn.execute(
+                """
+                INSERT INTO documents (
+                    id, filename, ext, size_bytes,
+                    sha256, storage_path, status
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    document_id,
+                    filename,
+                    ".pdf",
+                    100,
+                    uuid4().hex,
+                    f"test/{filename}",
+                    "new",
+                ),
+            )
+
+            result = get_indexed_document_by_filename(
+                conn,
+                filename,
+            )
+
+            assert result is None
+
+        finally:
+            conn.rollback()
+
+def test_get_indexed_document_by_filename_latest():
+    old_id = str(uuid4())
+    new_id = str(uuid4())
+    filename = f"duplicate_{uuid4().hex}.pdf"
+
+    with psycopg.connect(settings.database_url) as conn:
+        try:
+            for document_id, updated_at in [
+                (old_id, "2026-01-01 10:00:00"),
+                (new_id, "2026-01-02 10:00:00"),
+            ]:
+                conn.execute(
+                    """
+                    INSERT INTO documents (
+                        id, filename, ext, size_bytes,
+                        sha256, storage_path, status,
+                        updated_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        document_id,
+                        filename,
+                        ".pdf",
+                        100,
+                        uuid4().hex,
+                        f"test/{document_id}.pdf",
+                        "indexed",
+                        updated_at,
+                    ),
+                )
+
+            result = get_indexed_document_by_filename(
+                conn,
+                filename,
+            )
+
+            assert result == new_id
+
+        finally:
+            conn.rollback()

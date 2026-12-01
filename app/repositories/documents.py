@@ -102,3 +102,24 @@ def update_document_status(
             """,
             (status, error, document_id),
         )
+
+def get_indexed_document_by_filename(
+    conn: psycopg.Connection,
+    filename: str,
+) -> str | None:
+    """Получить идентификатор проиндексированного документа по имени."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id
+            FROM documents
+            WHERE filename = %s
+              AND status = 'indexed'
+            ORDER BY updated_at DESC, id DESC
+            LIMIT 1
+            """,
+            (filename,),
+        )
+        row = cur.fetchone()
+
+    return str(row[0]) if row else None

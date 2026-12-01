@@ -308,3 +308,23 @@ def get_existing_fragment_ids(
         )
 
         return {row[0] for row in cur.fetchall()}
+
+def get_fragments_by_ids(
+    conn: psycopg.Connection,
+    fragment_ids: list[str],
+) -> list[dict]:
+    """Получить данные фрагментов по их идентификаторам."""
+    if not fragment_ids:
+        return []
+
+    with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+        cur.execute(
+            """
+            SELECT id, document_id, page, text
+            FROM fragments
+            WHERE id = ANY(%s)
+            """,
+            (fragment_ids,),
+        )
+
+        return cur.fetchall()
