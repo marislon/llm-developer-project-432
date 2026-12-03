@@ -43,7 +43,7 @@ async def run_pipeline(supplier_text: str, max_attempts: int = 3):
 
     return draft, max_attempts, "rejected"
 
-async def run_rag_pipeline(
+async def run_rag_pipeline_with_context(
     conn: psycopg.Connection,
     document_ids: list[str],
     product_hint: str | None = None,
@@ -113,7 +113,7 @@ async def run_rag_pipeline(
 
         if report.verdict == "approve":
             log.info("rag_pipeline_approved", attempts=attempt)
-            return draft, attempt, "approved"
+            return draft, attempt, "approved", context.text
 
         feedback = report.issues
 
@@ -123,4 +123,23 @@ async def run_rag_pipeline(
             issues=feedback,
         )
 
-    return draft, max_attempts, "rejected"
+    return draft, max_attempts, "rejected", context.text
+
+async def run_rag_pipeline(
+    conn: psycopg.Connection,
+    document_ids: list[str],
+    product_hint: str | None = None,
+    max_attempts: int = 3,
+):
+    """Генерация карточки с сохранением существующего интерфейса."""
+
+    draft, attempts, status, _context = (
+        await run_rag_pipeline_with_context(
+            conn=conn,
+            document_ids=document_ids,
+            product_hint=product_hint,
+            max_attempts=max_attempts,
+        )
+    )
+
+    return draft, attempts, status

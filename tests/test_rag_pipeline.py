@@ -4,7 +4,10 @@ import pytest
 
 from app.schemas import CritiqueReport, SourceReference
 from app.services.context_builder import ContextResult
-from app.services.pipeline import run_rag_pipeline
+from app.services.pipeline import (
+    run_rag_pipeline,
+    run_rag_pipeline_with_context,
+)
 
 
 @pytest.mark.anyio
@@ -444,3 +447,87 @@ async def test_rag_pipeline_persistent_invalid_sources():
             "Фрагмент fake-id не существует в БД"
         ],
     )
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+@pytest.mark.parametrize(
+    ("verdict", "expected_status", "expected_attempts"),
+    [
+        ("approve", "approved", 1),
+        ("regenerate", "rejected", 3),
+    ],
+)
+async def test_rag_pipeline_with_context(
+    verdict,
+    expected_status,
+    expected_attempts,
+):
+    conn = Mock()
+
+    draft = Mock(
+        sources=[SourceReference(fragment_id="frag-1")]
+    )
+
+    context_text = "Мощность чайника 2200 Вт"
+
+    context = ContextResult(
+        text=context_text,
+        fragment_ids=["frag-1"],
+        size=len(context_text),
+    )
+
+    report = CritiqueReport(
+        verdict=verdict,
+        issues=(
+            []
+            if verdict == "approve"
+            else ["Недостоверные характеристики"]
+        ),
+        sources=[SourceReference(fragment_id="frag-1")],
+    )
+
+    with (
+        patch(
+            "app.services.pipeline.retrieve_context",
+            return_value=context,
+        ) as mock_retrieve,
+        patch(
+            "app.services.pipeline.generate_from_context",
+            new_callable=AsyncMock,
+            return_value=draft,
+        ) as mock_generate,
+        patch(
+            "app.services.pipeline.critique_from_context",
+            new_callable=AsyncMock,
+            return_value=report,
+        ) as mock_critique,
+        patch(
+            "app.services.validation.get_existing_fragment_ids",
+            return_value={"frag-1"},
+        ),
+    ):
+        result = await run_rag_pipeline_with_context(
+            conn,
+            document_ids=["doc-1"],
+            product_hint="Чайник",
+        )
+
+    assert result == (
+        draft,
+        expected_attempts,
+        expected_status,
+        context_text,
+    )
+
+    mock_retrieve.assert_called_once_with(
+        conn, ["doc-1"], "Чайник"
+    )
+
+    assert mock_generate.await_count == expected_attempts
+    assert mock_critique.await_count == expected_attempts
+
+    for call in mock_generate.await_args_list:
+        assert call.kwargs["context"] == context_text
+
+    for call in mock_critique.await_args_list:
+        assert call.kwargs["context"] == context_text

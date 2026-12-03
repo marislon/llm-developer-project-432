@@ -121,6 +121,23 @@ class CritiqueReport(BaseModel):
         description="Источники, использованные при проверке карточки",
     )
 
+class JudgeReport(BaseModel):
+    """Результат оценки фактической обоснованности карточки."""
+
+    score: float = Field(
+        ge=0.0,
+        le=1.0,
+        description="Доля фактических утверждений, подтверждённых контекстом",
+    )
+    reasoning: str = Field(
+        min_length=1,
+        description="Обоснование выставленной оценки",
+    )
+    unsupported_claims: list[str] = Field(
+        default_factory=list,
+        description="Утверждения, не подтверждённые контекстом",
+    )
+
 class JobIn(BaseModel):
     supplier_text: str
 

@@ -40,16 +40,17 @@ def print_report(report: dict) -> None:
         return "N/A" if value is None else f"{value:.2%}"
 
     print("\nРезультаты оценки качества")
-    print("-" * 85)
+    print("-" * 100)
 
     print(
         f"{'Документ':<28}"
         f"{'Статус':<12}"
         f"{'Характеристики':>20}"
         f"{'Цитирование':>20}"
+        f"{'Обоснованность':>20}"
     )
 
-    print("-" * 85)
+    print("-" * 100)
 
     for result in report["documents"]:
         print(
@@ -57,16 +58,18 @@ def print_report(report: dict) -> None:
             f"{result['status']:<12}"
             f"{format_metric(result['characteristics_accuracy']):>20}"
             f"{format_metric(result['citation_accuracy']):>20}"
+            f"{format_metric(result['groundedness']):>20}"
         )
 
     summary = report["summary"]
 
-    print("-" * 85)
+    print("-" * 100)
 
     print(
         f"{'Среднее':<40}"
         f"{format_metric(summary['mean_characteristics_accuracy']):>20}"
         f"{format_metric(summary['mean_citation_accuracy']):>20}"
+        f"{format_metric(summary['mean_groundedness']):>20}"
     )
 
 async def main() -> None:

@@ -19,6 +19,8 @@ from app.agents.prompts import (
     generator_agent,
     generator_prompt,
     healing_prompt,
+    judge_agent,
+    judge_prompt,
     rag_critic_agent,
     rag_critic_prompt,
     rag_generator_agent,
@@ -27,7 +29,7 @@ from app.agents.prompts import (
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.llm.client import run_agent
-from app.schemas import CardDraft, CritiqueReport, SupplierFacts
+from app.schemas import CardDraft, CritiqueReport, JudgeReport, SupplierFacts
 from app.services.validation import (
     get_invalid_fields,
     preserve_valid_fields,
@@ -224,6 +226,31 @@ async def critique_from_context(
         return out
 
     return CritiqueReport.model_validate_json(
+        _ensure_json(out)
+    )
+
+async def judge_from_context(
+    context: str,
+    draft: CardDraft,
+    product_hint: str | None = None,
+) -> JudgeReport:
+    """Оценка фактической обоснованности карточки."""
+
+    log.info("step_judge_start")
+
+    out = await run_agent(
+        judge_agent,
+        judge_prompt(
+            context=context,
+            draft=draft,
+            product_hint=product_hint,
+        ),
+    )
+
+    if isinstance(out, JudgeReport):
+        return out
+
+    return JudgeReport.model_validate_json(
         _ensure_json(out)
     )
 

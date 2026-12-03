@@ -12,7 +12,8 @@ from app.services.metrics import (
     characteristics_accuracy,
     citation_accuracy,
 )
-from app.services.pipeline import run_rag_pipeline
+from app.services.pipeline import run_rag_pipeline_with_context
+from app.services.steps import judge_from_context
 
 GOLDEN_CARDS_PATH = Path("data/golden_cards.json")
 
@@ -56,12 +57,17 @@ async def evaluate_document(
             "attempts": 0,
             "characteristics_accuracy": None,
             "citation_accuracy": None,
+            "groundedness": None,
+            "judge_report": None,
+            "judge_error": None,
         }
 
-    draft, attempts, status = await run_rag_pipeline(
-        conn,
-        document_ids=[document_id],
-        product_hint=expected["product"],
+    draft, attempts, status, context = (
+        await run_rag_pipeline_with_context(
+            conn,
+            document_ids=[document_id],
+            product_hint=expected["product"],
+        )
     )
 
     fragment_ids = [
@@ -74,6 +80,17 @@ async def evaluate_document(
         conn,
         fragment_ids,
     )
+    judge_report = None
+    judge_error = None
+
+    try:
+        judge_report = await judge_from_context(
+            context=context,
+            draft=draft,
+            product_hint=expected["product"],
+        )
+    except (APIError, TimeoutError, ValueError) as exc:
+        judge_error = str(exc)
 
     return {
         "filename": filename,
@@ -90,6 +107,17 @@ async def evaluate_document(
             fragments,
             document_id,
         ),
+        "groundedness": (
+            judge_report.score
+            if judge_report is not None
+            else None
+        ),
+        "judge_report": (
+            judge_report.model_dump()
+            if judge_report is not None
+            else None
+        ),
+        "judge_error": judge_error,
     }
 async def evaluate_dataset(
     conn: psycopg.Connection,
@@ -119,6 +147,9 @@ async def evaluate_dataset(
                 "attempts": None,
                 "characteristics_accuracy": None,
                 "citation_accuracy": None,
+                "groundedness": None,
+                "judge_report": None,
+                "judge_error": None,
             }
 
         results.append(result)
@@ -154,6 +185,10 @@ def build_report(results: list[dict]) -> dict:
                 result.get("citation_accuracy") is not None
                 for result in results
             ),
+            "groundedness_evaluated": sum(
+                result.get("groundedness") is not None
+                for result in results
+            ),
             "approved": sum(
                 result["status"] == "approved"
                 for result in results
@@ -177,6 +212,10 @@ def build_report(results: list[dict]) -> dict:
             "mean_citation_accuracy": mean_metric(
                 results,
                 "citation_accuracy",
+            ),
+            "mean_groundedness": mean_metric(
+                results,
+                "groundedness",
             ),
         },
         "documents": results,
