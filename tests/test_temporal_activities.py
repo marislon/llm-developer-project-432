@@ -90,6 +90,7 @@ def test_retrieve_context_activity(db_pool, monkeypatch):
         "text": expected_context.text,
         "fragment_ids": expected_context.fragment_ids,
         "size": expected_context.size,
+        "pii_findings": [],
     }
 
 def test_retrieve_context_activity_empty_context(db_pool, monkeypatch):

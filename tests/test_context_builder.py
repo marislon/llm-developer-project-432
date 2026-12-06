@@ -122,3 +122,42 @@ def test_build_context_empty_result():
         assert result.text == ""
         assert result.fragment_ids == []
         assert result.size == 0
+
+
+def test_build_context_masks_pii():
+    phone = "+7 (912) 345-67-89"
+    email = "manager@example.com"
+    fragments = [
+        {
+            "id": "frag-001",
+            "document_id": "doc-001",
+            "ord": 0,
+            "text": f"Manager contacts: {phone}, {email}.",
+        },
+    ]
+
+    result = build_context(fragments)
+
+    assert result.fragment_ids == ["frag-001"]
+    assert "345-67-89" not in result.text
+    assert email not in result.text
+    assert len(result.pii_findings) >= 2
+    findings_repr = repr(result.pii_findings)
+    assert "345-67-89" not in findings_repr
+    assert email not in findings_repr
+
+
+def test_build_context_clean_text_not_changed():
+    fragments = [
+        {
+            "id": "frag-001",
+            "document_id": "doc-001",
+            "ord": 0,
+            "text": "Model AB-1234, power 2200 W, price 12990 rub.",
+        },
+    ]
+
+    result = build_context(fragments)
+
+    assert "Model AB-1234, power 2200 W, price 12990 rub." in result.text
+    assert result.pii_findings == []

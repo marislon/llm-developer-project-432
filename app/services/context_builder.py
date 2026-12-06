@@ -1,4 +1,7 @@
+import dataclasses
 from dataclasses import dataclass
+
+from app.security.pii import PIIFinding, mask_pii
 
 
 @dataclass
@@ -6,6 +9,7 @@ class ContextResult:
     text: str
     fragment_ids: list[str]
     size: int
+    pii_findings: list[PIIFinding] = dataclasses.field(default_factory=list)
 
 def format_fragment(fragment: dict) -> str:
     lines = [
@@ -35,10 +39,13 @@ def build_context(
     seen_texts: set[str] = set()
 
     current_size = 0
+    pii_findings: list[PIIFinding] = []
     separator = "\n\n"
 
     for fragment in fragments:
         fragment_id = fragment["id"]
+        masking = mask_pii(fragment["text"])
+        fragment = {**fragment, "text": masking.masked_text}
         normalized_text = " ".join(fragment["text"].split())
 
         if not normalized_text:
@@ -61,6 +68,7 @@ def build_context(
 
         blocks.append(block)
         fragment_ids.append(fragment_id)
+        pii_findings.extend(masking.findings)
 
         seen_ids.add(fragment_id)
         seen_texts.add(normalized_text)
@@ -71,4 +79,5 @@ def build_context(
         text=separator.join(blocks),
         fragment_ids=fragment_ids,
         size=current_size,
+        pii_findings=pii_findings,
     )
