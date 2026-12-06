@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     llm_api_key: str = "ollama"
     llm_model: str = "qwen2.5:3b"
     llm_cheap_model: str = "qwen2.5:3b"
+    llm_disable_thinking: bool = False
 
     llm_pricing: dict[str, ModelPricing] = Field(
         default_factory=lambda: {

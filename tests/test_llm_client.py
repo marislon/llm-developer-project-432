@@ -8,7 +8,20 @@ from agents import Agent
 from structlog.contextvars import bound_contextvars, merge_contextvars
 from structlog.testing import capture_logs
 
+from app.core.config import settings
 from app.llm import client
+
+
+@pytest.fixture(autouse=True)
+def _pricing_for_test_model(monkeypatch):
+    monkeypatch.setitem(
+        settings.llm_pricing,
+        "qwen2.5:3b",
+        SimpleNamespace(
+            input_per_million=Decimal(0),
+            output_per_million=Decimal(0),
+        ),
+    )
 
 
 def make_runner_mock(input_tokens=100, output_tokens=50):
@@ -20,26 +33,18 @@ def make_runner_mock(input_tokens=100, output_tokens=50):
             )
         )
 
-        await hooks.on_llm_start(
-            None, agent, None, []
-        )
+        await hooks.on_llm_start(None, agent, None, [])
 
-        await hooks.on_llm_end(
-            None, agent, response
-        )
+        await hooks.on_llm_end(None, agent, response)
 
-        return SimpleNamespace(
-            final_output="Test output"
-        )
+        return SimpleNamespace(final_output="Test output")
 
     return AsyncMock(side_effect=fake_run)
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("anyio_backend", ["asyncio"])
-async def test_run_agent_records_llm_call(
-    monkeypatch, anyio_backend
-):
+async def test_run_agent_records_llm_call(monkeypatch, anyio_backend):
     agent = Agent(
         name="TestAgent",
         model="qwen2.5:3b",
@@ -63,9 +68,7 @@ async def test_run_agent_records_llm_call(
     )
 
     with bound_contextvars(job_id="test-job"):
-        output = await client.run_agent(
-            agent, "Test prompt"
-        )
+        output = await client.run_agent(agent, "Test prompt")
 
     assert output == "Test output"
 
@@ -86,9 +89,7 @@ async def test_run_agent_records_llm_call(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("anyio_backend", ["asyncio"])
-async def test_run_agent_saves_llm_call_to_db(
-    monkeypatch, anyio_backend, db_pool
-):
+async def test_run_agent_saves_llm_call_to_db(monkeypatch, anyio_backend, db_pool):
     job_id = uuid.uuid4().hex[:12]
 
     agent = Agent(
@@ -118,9 +119,7 @@ async def test_run_agent_saves_llm_call_to_db(
             )
 
         with bound_contextvars(job_id=job_id):
-            output = await client.run_agent(
-                agent, "Test prompt"
-            )
+            output = await client.run_agent(agent, "Test prompt")
 
         assert output == "Test output"
 
@@ -179,9 +178,7 @@ async def test_run_agent_returns_output_when_recording_fails(
         runner_mock,
     )
 
-    record_mock = Mock(
-        side_effect=RuntimeError("Database unavailable")
-    )
+    record_mock = Mock(side_effect=RuntimeError("Database unavailable"))
 
     monkeypatch.setattr(
         "app.llm.hooks.record_llm_call",
@@ -189,20 +186,17 @@ async def test_run_agent_returns_output_when_recording_fails(
     )
 
     with bound_contextvars(job_id="test-job"):
-        output = await client.run_agent(
-            agent, "Test prompt"
-        )
+        output = await client.run_agent(agent, "Test prompt")
 
     assert output == "Test output"
 
     runner_mock.assert_awaited_once()
     record_mock.assert_called_once()
 
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("anyio_backend", ["asyncio"])
-async def test_run_agent_records_multiple_llm_calls(
-    monkeypatch, anyio_backend
-):
+async def test_run_agent_records_multiple_llm_calls(monkeypatch, anyio_backend):
     agent = Agent(
         name="TestAgent",
         model="qwen2.5:3b",
@@ -220,17 +214,11 @@ async def test_run_agent_records_multiple_llm_calls(
                 )
             )
 
-            await hooks.on_llm_start(
-                None, agent, None, []
-            )
+            await hooks.on_llm_start(None, agent, None, [])
 
-            await hooks.on_llm_end(
-                None, agent, response
-            )
+            await hooks.on_llm_end(None, agent, response)
 
-        return SimpleNamespace(
-            final_output="Test output"
-        )
+        return SimpleNamespace(final_output="Test output")
 
     monkeypatch.setattr(client, "setup_llm", Mock())
 
@@ -250,9 +238,7 @@ async def test_run_agent_records_multiple_llm_calls(
     )
 
     with bound_contextvars(job_id="test-job"):
-        output = await client.run_agent(
-            agent, "Test prompt"
-        )
+        output = await client.run_agent(agent, "Test prompt")
 
     assert output == "Test output"
 
@@ -272,11 +258,10 @@ async def test_run_agent_records_multiple_llm_calls(
     assert first["job_id"] == "test-job"
     assert second["job_id"] == "test-job"
 
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("anyio_backend", ["asyncio"])
-async def test_run_agent_returns_output_when_pricing_fails(
-    monkeypatch, anyio_backend
-):
+async def test_run_agent_returns_output_when_pricing_fails(monkeypatch, anyio_backend):
     agent = Agent(
         name="TestAgent",
         model="qwen2.5:3b",
@@ -292,9 +277,7 @@ async def test_run_agent_returns_output_when_pricing_fails(
         runner_mock,
     )
 
-    pricing_mock = Mock(
-        side_effect=ValueError("Unknown model pricing")
-    )
+    pricing_mock = Mock(side_effect=ValueError("Unknown model pricing"))
 
     monkeypatch.setattr(
         "app.llm.hooks.calculate_cost",
@@ -309,9 +292,7 @@ async def test_run_agent_returns_output_when_pricing_fails(
     )
 
     with bound_contextvars(job_id="test-job"):
-        output = await client.run_agent(
-            agent, "Test prompt"
-        )
+        output = await client.run_agent(agent, "Test prompt")
 
     assert output == "Test output"
 
@@ -319,11 +300,10 @@ async def test_run_agent_returns_output_when_pricing_fails(
     pricing_mock.assert_called_once()
     record_mock.assert_not_called()
 
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("anyio_backend", ["asyncio"])
-async def test_run_agent_logs_call_context(
-    monkeypatch, anyio_backend
-):
+async def test_run_agent_logs_call_context(monkeypatch, anyio_backend):
     agent = Agent(
         name="TestAgent",
         model="qwen2.5:3b",
@@ -342,23 +322,18 @@ async def test_run_agent_logs_call_context(
         Mock(),
     )
 
-    with bound_contextvars(
-        request_id="test-request",
-        job_id="test-job",
-    ), capture_logs(
-        processors=[merge_contextvars]
-    ) as logs:
-        output = await client.run_agent(
-            agent, "Test prompt"
-        )
+    with (
+        bound_contextvars(
+            request_id="test-request",
+            job_id="test-job",
+        ),
+        capture_logs(processors=[merge_contextvars]) as logs,
+    ):
+        output = await client.run_agent(agent, "Test prompt")
 
     assert output == "Test output"
 
-    call_logs = [
-        entry
-        for entry in logs
-        if entry["event"] == "llm_call_completed"
-    ]
+    call_logs = [entry for entry in logs if entry["event"] == "llm_call_completed"]
 
     assert len(call_logs) == 1
 

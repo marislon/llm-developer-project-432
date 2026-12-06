@@ -17,7 +17,15 @@ _CHEAP_MODEL = settings.llm_cheap_model
 # Reasoning-модели (gemma-4 и т.п.) тратят токены на «размышления» до ответа:
 # без запаса max_tokens бюджет кончается раньше content, и LM Studio
 # обрывает stream по таймауту. 4096 хватает на размышления + JSON-ответ.
-_MODEL_SETTINGS = ModelSettings(max_tokens=4096, temperature=0)
+_MODEL_SETTINGS = ModelSettings(
+    max_tokens=4096,
+    temperature=0,
+    extra_body=(
+        {"thinking": {"type": "disabled"}}
+        if settings.llm_disable_thinking
+        else None
+    ),
+)
 
 extractor_agent = Agent(
     name="Extractor",
