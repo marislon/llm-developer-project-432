@@ -345,3 +345,18 @@ async def test_run_agent_logs_call_context(monkeypatch, anyio_backend):
     assert isinstance(entry["duration_ms"], int)
     assert entry["duration_ms"] >= 0
     assert entry["log_level"] == "info"
+
+def test_setup_llm_disables_sdk_retries(monkeypatch):
+    client_mock = Mock()
+
+    monkeypatch.setattr(client, "_client_configured", False)
+    monkeypatch.setattr(client, "AsyncOpenAI", client_mock)
+    monkeypatch.setattr(client, "set_default_openai_client", Mock())
+    monkeypatch.setattr(client, "set_default_openai_api", Mock())
+    monkeypatch.setattr(client, "set_tracing_disabled", Mock())
+
+    client.setup_llm()
+
+    client_mock.assert_called_once()
+
+    assert client_mock.call_args.kwargs["max_retries"] == 0

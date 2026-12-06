@@ -40,6 +40,7 @@ def setup_llm() -> None:
         base_url=settings.llm_base_url,
         api_key=settings.llm_api_key,
         timeout=settings.llm_timeout_s,
+        max_retries=0,
     )
 
     set_default_openai_client(client)
