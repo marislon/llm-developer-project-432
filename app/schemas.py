@@ -138,6 +138,27 @@ class JudgeReport(BaseModel):
         description="Утверждения, не подтверждённые контекстом",
     )
 
+class InjectionReport(BaseModel):
+    """Результат LLM-проверки фрагмента на prompt injection."""
+
+    is_injection: bool = Field(
+        strict=True,
+        description="Обнаружена ли попытка prompt injection",
+    )
+    reason: str = Field(
+        min_length=1,
+        max_length=500,
+        description="Краткое обоснование вердикта без цитирования фрагмента",
+    )
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Обоснование не должно быть пустым")
+        return value
+
 class JobIn(BaseModel):
     supplier_text: str
 
