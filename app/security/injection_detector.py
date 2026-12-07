@@ -1,3 +1,4 @@
+
 """Координация двухуровневой проверки на prompt injection."""
 
 from dataclasses import dataclass
@@ -24,6 +25,47 @@ class InjectionDetectionResult:
     masked_text: str
     pii_findings: tuple[PIIFinding, ...]
 
+
+@dataclass(frozen=True)
+class LLMInjectionResult:
+    """Результат проверки фрагмента дешёвой моделью."""
+
+    is_suspicious: bool
+    reason: str
+    llm_failed: bool = False
+
+
+async def check_injection_with_llm(
+    text: str,
+) -> LLMInjectionResult:
+    """Проверить фрагмент дешёвой LLM с политикой fail-closed."""
+
+    try:
+        masked_text = mask_pii(text).masked_text
+
+        report = await run_agent(
+            injection_detector_agent,
+            injection_detector_prompt(masked_text),
+        )
+
+        if not isinstance(report, InjectionReport):
+            raise TypeError("Некорректный тип ответа детектора")
+
+        safe_reason = mask_pii(report.reason).masked_text
+
+        return LLMInjectionResult(
+            is_suspicious=report.is_injection,
+            reason=safe_reason,
+        )
+
+    except Exception:  # noqa: BLE001
+        return LLMInjectionResult(
+            is_suspicious=True,
+            reason="Ошибка LLM-проверки: фрагмент заблокирован",
+            llm_failed=True,
+        )
+
+
 async def detect_injection(
     fragment_text: str,
 ) -> InjectionDetectionResult:
@@ -43,35 +85,16 @@ async def detect_injection(
             pii_findings=masking_result.findings,
         )
 
-    try:
-        report = await run_agent(
-            injection_detector_agent,
-            injection_detector_prompt(masking_result.masked_text),
-        )
+    llm_result = await check_injection_with_llm(
+        masking_result.masked_text,
+    )
 
-        if not isinstance(report, InjectionReport):
-            raise TypeError("Некорректный тип ответа детектора")
-
-        safe_reason = mask_pii(report.reason).masked_text
-
-        return InjectionDetectionResult(
-            is_suspicious=report.is_injection,
-            rule_findings=scan_result.findings,
-            llm_checked=True,
-            llm_failed=False,
-            reason=safe_reason,
-            masked_text=masking_result.masked_text,
-            pii_findings=masking_result.findings,
-        )
-
-    # Fail closed: любая ошибка LLM-проверки блокирует фрагмент.
-    except Exception:  # noqa: BLE001
-        return InjectionDetectionResult(
-            is_suspicious=True,
-            rule_findings=scan_result.findings,
-            llm_checked=True,
-            llm_failed=True,
-            reason="Ошибка LLM-проверки: фрагмент заблокирован",
-            masked_text=masking_result.masked_text,
-            pii_findings=masking_result.findings,
-        )
+    return InjectionDetectionResult(
+        is_suspicious=llm_result.is_suspicious,
+        rule_findings=scan_result.findings,
+        llm_checked=True,
+        llm_failed=llm_result.llm_failed,
+        reason=llm_result.reason,
+        masked_text=masking_result.masked_text,
+        pii_findings=masking_result.findings,
+    )

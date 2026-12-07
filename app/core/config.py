@@ -46,5 +46,6 @@ class Settings(BaseSettings):
     embedding_batch_size: int = Field(default=32, gt=0)
     search_similarity_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
 
+    suspicious_chunk_limit: int = Field(default=2, ge=0)
 
 settings = Settings()
