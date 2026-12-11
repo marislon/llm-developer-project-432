@@ -89,3 +89,116 @@ def test_retrieve_context():
     assert result.fragment_ids == ["frag-1"]
     assert "Мощность чайника 2200 Вт" in result.text
     assert result.size == len(result.text)
+
+def test_query_masks_phone_from_product_hint():
+    conn = Mock()
+
+    result = build_search_query(
+        conn,
+        document_ids=["doc-1"],
+        product_hint="Чайник +375291234567",
+    )
+
+    assert result == "Чайник [PHONE_1]"
+
+
+def test_query_masks_email_from_product_hint():
+    conn = Mock()
+
+    result = build_search_query(
+        conn,
+        document_ids=["doc-1"],
+        product_hint="Чайник sales@example.com",
+    )
+
+    assert result == "Чайник [EMAIL_1]"
+
+def test_query_masks_phone_from_document_title():
+    conn = Mock()
+
+    with patch(
+        "app.services.retrieval.get_document",
+        return_value={
+            "filename": "blender_+375291234567.pdf",
+        },
+    ):
+        result = build_search_query(
+            conn,
+            document_ids=["doc-1"],
+        )
+
+    assert result == "blender [PHONE_1]"
+
+
+def test_query_masks_email_from_document_title():
+    conn = Mock()
+
+    with patch(
+        "app.services.retrieval.get_document",
+        return_value={
+            "filename": "sales_manager@example.com.pdf",
+        },
+    ):
+        result = build_search_query(
+            conn,
+            document_ids=["doc-1"],
+        )
+
+    assert result == "[EMAIL_1]"
+
+def test_retrieve_context_uses_masked_query():
+    conn = Mock()
+    query_vector = [1.0] + [0.0] * 767
+
+    fragments = [
+        {
+            "id": "frag-1",
+            "document_id": "doc-1",
+            "ord": 0,
+            "text": "Мощность чайника 2200 Вт",
+        }
+    ]
+
+    with (
+        patch(
+            "app.services.retrieval.embed_query",
+            return_value=query_vector,
+        ) as mock_embed,
+        patch(
+            "app.services.retrieval.search_hybrid",
+            return_value=fragments,
+        ) as mock_search,
+    ):
+        result = retrieve_context(
+            conn,
+            document_ids=["doc-1"],
+            product_hint=(
+                "Чайник +375291234567 sales@example.com"
+            ),
+        )
+
+    expected_query = "Чайник [PHONE_1] [EMAIL_1]"
+
+    mock_embed.assert_called_once_with(expected_query)
+    mock_search.assert_called_once()
+
+    assert mock_search.call_args.kwargs["query"] == expected_query
+    assert result.fragment_ids == ["frag-1"]
+
+def test_query_numbers_pii_across_document_titles():
+    conn = Mock()
+
+    with patch(
+        "app.services.retrieval.get_document"
+    ) as mock_get_document:
+        mock_get_document.side_effect = [
+            {"filename": "blender_+375291234567.pdf"},
+            {"filename": "passport_+375331234567.pdf"},
+        ]
+
+        result = build_search_query(
+            conn,
+            document_ids=["doc-1", "doc-2"],
+        )
+
+    assert result == "blender [PHONE_1] passport [PHONE_2]"
