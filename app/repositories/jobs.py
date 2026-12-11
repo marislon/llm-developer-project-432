@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from app.core.db import connection
 from app.schemas import CardDraft
@@ -84,6 +85,7 @@ def set_status(
     error: str | None = None,
     bump_attempts: bool = False,
     attempts: int | None = None,
+    guard_report: dict | None = None,
 ) -> None:
     sets = ["status = %s", "updated_at = %s"]
     args: list = [status, _now()]
@@ -91,6 +93,10 @@ def set_status(
     if result is not None:
         sets.append("result = %s")
         args.append(result.model_dump_json())
+
+    if guard_report is not None:
+        sets.append("guard_report = %s")
+        args.append(Jsonb(guard_report))
 
     if error is not None:
         sets.append("error = %s")
@@ -127,7 +133,7 @@ def get_job(conn: psycopg.Connection, job_id: str) -> dict | None:
         cur.execute(
             """
             SELECT id, status, attempts, result, error,
-                   created_at, updated_at
+                   created_at, updated_at, guard_report
             FROM jobs
             WHERE id = %s
             """,
@@ -154,6 +160,7 @@ def get_job(conn: psycopg.Connection, job_id: str) -> dict | None:
         "error": row[4],
         "created_at": row[5],
         "updated_at": row[6],
+        "guard_report": row[7],
     }
 
 def get_job_by_id(job_id: str) -> dict | None:
@@ -174,6 +181,7 @@ def update_job_status(
     result: CardDraft | None = None,
     error: str | None = None,
     attempts: int | None = None,
+    guard_report: dict | None = None,
 ) -> None:
     with connection() as conn:
         set_status(
@@ -183,4 +191,5 @@ def update_job_status(
             result=result,
             error=error,
             attempts=attempts,
+            guard_report=guard_report,
         )

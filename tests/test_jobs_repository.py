@@ -21,6 +21,7 @@ def test_create_job(db_pool):
         assert job["id"] == job_id
         assert job["status"] == "pending"
         assert job["attempts"] == 0
+        assert job["guard_report"] is None
     finally:
         with db_pool.connection() as conn:
             conn.execute(
@@ -257,6 +258,151 @@ def test_invalid_job_attempts(
         assert job is not None
         assert job["status"] == "pending"
         assert job["attempts"] == 0
+
+    finally:
+        with db_pool.connection() as conn:
+            conn.execute(
+                "DELETE FROM jobs WHERE id = %s",
+                (job_id,),
+            )
+
+def test_save_guard_report(db_pool):
+    from app.repositories.jobs import (
+        create_job_with_connection,
+        get_job_by_id,
+        update_job_status,
+    )
+
+    job_id, _ = create_job_with_connection(
+        {"supplier_text": "Тест отчёта безопасности"},
+        None,
+    )
+
+    report = {
+        "masked_pii": 3,
+        "suspicious_chunks": ["fragment-1", "fragment-2"],
+        "needs_review": False,
+    }
+
+    try:
+        update_job_status(
+            job_id,
+            "extracting",
+            guard_report=report,
+        )
+
+        job = get_job_by_id(job_id)
+
+        assert job is not None
+        assert job["status"] == "extracting"
+        assert job["guard_report"] == report
+        assert job["result"] is None
+
+    finally:
+        with db_pool.connection() as conn:
+            conn.execute(
+                "DELETE FROM jobs WHERE id = %s",
+                (job_id,),
+            )
+
+def test_preserve_guard_report(db_pool):
+    from app.repositories.jobs import (
+        create_job_with_connection,
+        get_job_by_id,
+        update_job_status,
+    )
+
+    job_id, _ = create_job_with_connection(
+        {"supplier_text": "Тест сохранности отчёта"},
+        None,
+    )
+
+    report = {
+        "masked_pii": 2,
+        "suspicious_chunks": ["fragment-1"],
+        "needs_review": False,
+    }
+
+    try:
+        update_job_status(
+            job_id,
+            "extracting",
+            guard_report=report,
+        )
+
+        # Изменение статуса без передачи отчёта.
+        update_job_status(job_id, "generating")
+
+        job = get_job_by_id(job_id)
+
+        assert job is not None
+        assert job["status"] == "generating"
+        assert job["guard_report"] == report
+
+        # Явная передача None.
+        update_job_status(
+            job_id,
+            "critiquing",
+            guard_report=None,
+        )
+
+        job = get_job_by_id(job_id)
+
+        assert job is not None
+        assert job["status"] == "critiquing"
+        assert job["guard_report"] == report
+
+    finally:
+        with db_pool.connection() as conn:
+            conn.execute(
+                "DELETE FROM jobs WHERE id = %s",
+                (job_id,),
+            )
+
+def test_replace_guard_report(db_pool):
+    from app.repositories.jobs import (
+        create_job_with_connection,
+        get_job_by_id,
+        update_job_status,
+    )
+
+    job_id, _ = create_job_with_connection(
+        {"supplier_text": "Тест обновления отчёта"},
+        None,
+    )
+
+    initial_report = {
+        "masked_pii": 2,
+        "suspicious_chunks": ["fragment-1"],
+        "needs_review": False,
+    }
+
+    updated_report = {
+        "masked_pii": 2,
+        "suspicious_chunks": ["fragment-1"],
+        "needs_review": True,
+        "output_warnings": ["PII detected in output"],
+    }
+
+    try:
+        update_job_status(
+            job_id,
+            "extracting",
+            guard_report=initial_report,
+        )
+
+        update_job_status(
+            job_id,
+            "waiting_for_human",
+            guard_report=updated_report,
+        )
+
+        job = get_job_by_id(job_id)
+
+        assert job is not None
+        assert job["status"] == "waiting_for_human"
+        assert job["guard_report"] == updated_report
+        assert job["result"] is None
 
     finally:
         with db_pool.connection() as conn:
