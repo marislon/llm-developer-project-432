@@ -2,7 +2,7 @@
 """Публичный интерфейс механизмов защиты LLM-сервиса."""
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from app.core.config import settings
 from app.guardrails.injection import (
@@ -14,20 +14,68 @@ from app.guardrails.pii import mask_pii
 
 
 @dataclass
+class ExcludedChunk:
+    """Информация о причине исключения фрагмента."""
+
+    chunk_id: str
+    reason_code: str
+    reason: str
+    llm_checked: bool = False
+    llm_failed: bool = False
+
+
+@dataclass
+class OutputGuardEvent:
+    """Событие выходного контроля безопасности."""
+
+    attempt: int
+    stage: str
+    code: str
+    severity: str
+    message: str
+
+
+@dataclass
 class GuardReport:
-    """Отчёт о результатах проверки безопасности контекста."""
+    """Отчёт о результатах проверки безопасности."""
 
     masked_pii: int = 0
     suspicious_chunks: list[str] = field(default_factory=list)
+    suspicious_chunk_limit: int = field(
+        default_factory=lambda: settings.suspicious_chunk_limit
+    )
+
+    schema_version: int = 1
+    retrieved_chunks: int = 0
+    accepted_chunks: int = 0
+    context_chunks: int = 0
+
+    excluded_chunks: list[ExcludedChunk] = field(
+        default_factory=list
+    )
+    llm_checks: int = 0
+    llm_failures: int = 0
+
+    output_masked_pii: int = 0
+    output_events: list[OutputGuardEvent] = field(
+        default_factory=list
+    )
+    blocked: bool = False
+    block_reason: str | None = None
 
     @property
     def needs_review(self) -> bool:
         """Определить необходимость ручной проверки."""
         return (
             len(self.suspicious_chunks)
-            > settings.suspicious_chunk_limit
+            > self.suspicious_chunk_limit
         )
 
+    def to_dict(self) -> dict:
+        """Преобразовать отчёт в JSON-совместимый словарь."""
+        data = asdict(self)
+        data["needs_review"] = self.needs_review
+        return data
 
 async def guard_context(
     chunks: list[dict],

@@ -5,7 +5,13 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.core.config import settings
-from app.guardrails import GuardReport, guard_context, guard_output
+from app.guardrails import (
+    ExcludedChunk,
+    GuardReport,
+    OutputGuardEvent,
+    guard_context,
+    guard_output,
+)
 from app.guardrails.injection import InjectionVerdict
 
 
@@ -74,6 +80,448 @@ def test_guard_report_zero_threshold(monkeypatch):
 
     assert report.needs_review is True
 
+def test_guard_report_captures_threshold(monkeypatch):
+    monkeypatch.setattr(settings, "suspicious_chunk_limit", 5)
+
+    report = GuardReport()
+
+    assert report.suspicious_chunk_limit == 5
+
+
+def test_guard_report_threshold_is_stable(monkeypatch):
+    monkeypatch.setattr(settings, "suspicious_chunk_limit", 2)
+
+    report = GuardReport(
+        suspicious_chunks=["chunk_1", "chunk_2", "chunk_3"]
+    )
+
+    assert report.needs_review is True
+
+    monkeypatch.setattr(settings, "suspicious_chunk_limit", 5)
+
+    assert report.needs_review is True
+
+    new_report = GuardReport(
+        suspicious_chunks=["chunk_1", "chunk_2", "chunk_3"]
+    )
+
+    assert new_report.needs_review is False
+
+
+def test_guard_report_positional_compatibility():
+    report = GuardReport(3, ["chunk_1"])
+
+    assert report.masked_pii == 3
+    assert report.suspicious_chunks == ["chunk_1"]
+
+def test_guard_report_schema_version():
+    report = GuardReport()
+
+    assert report.schema_version == 1
+
+
+def test_guard_report_chunk_counters_defaults():
+    report = GuardReport()
+
+    assert report.retrieved_chunks == 0
+    assert report.accepted_chunks == 0
+    assert report.context_chunks == 0
+
+
+def test_guard_report_custom_chunk_counters():
+    report = GuardReport(
+        retrieved_chunks=10,
+        accepted_chunks=8,
+        context_chunks=6,
+    )
+
+    assert report.retrieved_chunks == 10
+    assert report.accepted_chunks == 8
+    assert report.context_chunks == 6
+
+def test_excluded_chunk_defaults():
+
+    excluded = ExcludedChunk(
+        chunk_id="c1",
+        reason_code="invalid_metadata",
+        reason="Некорректные метаданные",
+    )
+
+    assert excluded.chunk_id == "c1"
+    assert excluded.reason_code == "invalid_metadata"
+    assert excluded.reason == "Некорректные метаданные"
+    assert excluded.llm_checked is False
+    assert excluded.llm_failed is False
+
+
+def test_excluded_chunk_llm_failure():
+
+    excluded = ExcludedChunk(
+        chunk_id="c2",
+        reason_code="detector_failed",
+        reason="Ошибка проверки LLM",
+        llm_checked=True,
+        llm_failed=True,
+    )
+
+    assert excluded.chunk_id == "c2"
+    assert excluded.reason_code == "detector_failed"
+    assert excluded.reason == "Ошибка проверки LLM"
+    assert excluded.llm_checked is True
+    assert excluded.llm_failed is True
+
+
+def test_guard_report_exclusion_defaults():
+    report = GuardReport()
+
+    assert report.excluded_chunks == []
+    assert report.llm_checks == 0
+    assert report.llm_failures == 0
+
+
+def test_guard_report_independent_excluded_chunks():
+
+    first = GuardReport()
+    second = GuardReport()
+
+    excluded = ExcludedChunk(
+        chunk_id="c1",
+        reason_code="invalid_metadata",
+        reason="Некорректные метаданные",
+    )
+
+    first.excluded_chunks.append(excluded)
+
+    assert first.excluded_chunks == [excluded]
+    assert second.excluded_chunks == []
+
+
+def test_guard_report_custom_exclusion_data():
+
+    excluded = ExcludedChunk(
+        chunk_id="c2",
+        reason_code="detector_failed",
+        reason="Ошибка проверки LLM",
+        llm_checked=True,
+        llm_failed=True,
+    )
+
+    report = GuardReport(
+        suspicious_chunks=["c2"],
+        excluded_chunks=[excluded],
+        llm_checks=2,
+        llm_failures=1,
+    )
+
+    assert report.suspicious_chunks == ["c2"]
+    assert report.excluded_chunks == [excluded]
+    assert report.llm_checks == 2
+    assert report.llm_failures == 1
+
+def test_output_guard_event_warning():
+
+    event = OutputGuardEvent(
+        attempt=1,
+        stage="generation",
+        code="pii_masked",
+        severity="warning",
+        message="Персональные данные замаскированы",
+    )
+
+    assert event.attempt == 1
+    assert event.stage == "generation"
+    assert event.code == "pii_masked"
+    assert event.severity == "warning"
+    assert event.message == "Персональные данные замаскированы"
+
+
+def test_output_guard_event_critical():
+
+    event = OutputGuardEvent(
+        attempt=2,
+        stage="output",
+        code="suspicious_price",
+        severity="critical",
+        message="Обнаружена подозрительная цена",
+    )
+
+    assert event.attempt == 2
+    assert event.stage == "output"
+    assert event.code == "suspicious_price"
+    assert event.severity == "critical"
+    assert event.message == "Обнаружена подозрительная цена"
+
+
+def test_guard_report_output_defaults():
+    report = GuardReport()
+
+    assert report.output_masked_pii == 0
+    assert report.output_events == []
+    assert report.blocked is False
+    assert report.block_reason is None
+
+
+def test_guard_report_independent_output_events():
+
+    first = GuardReport()
+    second = GuardReport()
+
+    event = OutputGuardEvent(
+        attempt=1,
+        stage="generation",
+        code="pii_masked",
+        severity="warning",
+        message="Персональные данные замаскированы",
+    )
+
+    first.output_events.append(event)
+
+    assert first.output_events == [event]
+    assert second.output_events == []
+
+
+def test_guard_report_custom_output_data():
+
+    critical_event = OutputGuardEvent(
+        attempt=1,
+        stage="generation",
+        code="suspicious_price",
+        severity="critical",
+        message="Обнаружена подозрительная цена",
+    )
+
+    warning_event = OutputGuardEvent(
+        attempt=2,
+        stage="generation",
+        code="pii_masked",
+        severity="warning",
+        message="Персональные данные замаскированы",
+    )
+
+    report = GuardReport(
+        output_masked_pii=1,
+        output_events=[critical_event, warning_event],
+        blocked=False,
+    )
+
+    assert report.output_masked_pii == 1
+    assert report.output_events == [
+        critical_event,
+        warning_event,
+    ]
+    assert report.blocked is False
+    assert report.block_reason is None
+
+
+def test_guard_report_blocked_state():
+    report = GuardReport(
+        blocked=True,
+        block_reason="Исчерпаны безопасные попытки генерации",
+    )
+
+    assert report.blocked is True
+    assert report.block_reason == (
+        "Исчерпаны безопасные попытки генерации"
+    )
+
+def test_guard_report_to_dict_defaults(monkeypatch):
+    monkeypatch.setattr(settings, "suspicious_chunk_limit", 2)
+
+    report = GuardReport()
+
+    assert report.to_dict() == {
+        "masked_pii": 0,
+        "suspicious_chunks": [],
+        "suspicious_chunk_limit": 2,
+        "schema_version": 1,
+        "retrieved_chunks": 0,
+        "accepted_chunks": 0,
+        "context_chunks": 0,
+        "excluded_chunks": [],
+        "llm_checks": 0,
+        "llm_failures": 0,
+        "output_masked_pii": 0,
+        "output_events": [],
+        "blocked": False,
+        "block_reason": None,
+        "needs_review": False,
+    }
+
+
+def test_guard_report_to_dict_needs_review():
+    report = GuardReport(
+        suspicious_chunks=["c1", "c2"],
+        suspicious_chunk_limit=2,
+    )
+
+    assert report.to_dict()["needs_review"] is False
+
+    report.suspicious_chunks.append("c3")
+
+    assert report.to_dict()["needs_review"] is True
+
+
+def test_guard_report_to_dict_saved_threshold(monkeypatch):
+    monkeypatch.setattr(settings, "suspicious_chunk_limit", 2)
+
+    report = GuardReport(
+        suspicious_chunks=["c1", "c2", "c3"],
+    )
+
+    monkeypatch.setattr(settings, "suspicious_chunk_limit", 5)
+
+    data = report.to_dict()
+
+    assert data["suspicious_chunk_limit"] == 2
+    assert data["needs_review"] is True
+
+
+def test_guard_report_to_dict_excluded_chunks():
+    report = GuardReport(
+        suspicious_chunks=["c1"],
+        excluded_chunks=[
+            ExcludedChunk(
+                chunk_id="c1",
+                reason_code="detector_failed",
+                reason="Ошибка проверки LLM",
+                llm_checked=True,
+                llm_failed=True,
+            ),
+        ],
+        llm_checks=1,
+        llm_failures=1,
+    )
+
+    data = report.to_dict()
+
+    assert data["suspicious_chunks"] == ["c1"]
+    assert data["excluded_chunks"] == [
+        {
+            "chunk_id": "c1",
+            "reason_code": "detector_failed",
+            "reason": "Ошибка проверки LLM",
+            "llm_checked": True,
+            "llm_failed": True,
+        },
+    ]
+    assert data["llm_checks"] == 1
+    assert data["llm_failures"] == 1
+
+
+def test_guard_report_to_dict_output_events():
+    report = GuardReport(
+        output_masked_pii=1,
+        output_events=[
+            OutputGuardEvent(
+                attempt=1,
+                stage="generation",
+                code="pii_masked",
+                severity="warning",
+                message="Персональные данные замаскированы",
+            ),
+        ],
+    )
+
+    data = report.to_dict()
+
+    assert data["output_masked_pii"] == 1
+    assert data["output_events"] == [
+        {
+            "attempt": 1,
+            "stage": "generation",
+            "code": "pii_masked",
+            "severity": "warning",
+            "message": "Персональные данные замаскированы",
+        },
+    ]
+
+
+def test_guard_report_to_dict_blocked_state():
+    report = GuardReport(
+        blocked=True,
+        block_reason="Исчерпаны безопасные попытки генерации",
+    )
+
+    data = report.to_dict()
+
+    assert data["blocked"] is True
+    assert data["block_reason"] == (
+        "Исчерпаны безопасные попытки генерации"
+    )
+
+
+def test_guard_report_to_dict_json_compatible():
+    report = GuardReport(
+        masked_pii=2,
+        suspicious_chunks=["c1"],
+        retrieved_chunks=3,
+        accepted_chunks=2,
+        context_chunks=2,
+        excluded_chunks=[
+            ExcludedChunk(
+                chunk_id="c1",
+                reason_code="prompt_injection",
+                reason="Подтверждена prompt injection",
+                llm_checked=True,
+            ),
+        ],
+        llm_checks=1,
+        output_masked_pii=1,
+        output_events=[
+            OutputGuardEvent(
+                attempt=1,
+                stage="output",
+                code="pii_masked",
+                severity="warning",
+                message="Персональные данные замаскированы",
+            ),
+        ],
+    )
+
+    data = report.to_dict()
+
+    serialized = json.dumps(data, ensure_ascii=False)
+    restored = json.loads(serialized)
+
+    assert restored == data
+
+
+def test_guard_report_to_dict_independent_data():
+    report = GuardReport(
+        suspicious_chunks=["c1"],
+        excluded_chunks=[
+            ExcludedChunk(
+                chunk_id="c1",
+                reason_code="invalid_metadata",
+                reason="Некорректные метаданные",
+            ),
+        ],
+        output_events=[
+            OutputGuardEvent(
+                attempt=1,
+                stage="generation",
+                code="pii_masked",
+                severity="warning",
+                message="Персональные данные замаскированы",
+            ),
+        ],
+    )
+
+    data = report.to_dict()
+
+    data["masked_pii"] = 100
+    data["suspicious_chunks"].append("c2")
+    data["excluded_chunks"][0]["reason"] = "Изменено"
+    data["output_events"][0]["message"] = "Изменено"
+
+    assert report.masked_pii == 0
+    assert report.suspicious_chunks == ["c1"]
+    assert report.excluded_chunks[0].reason == (
+        "Некорректные метаданные"
+    )
+    assert report.output_events[0].message == (
+        "Персональные данные замаскированы"
+    )
 
 def test_guard_context_clean(monkeypatch):
     mock_llm = AsyncMock()
