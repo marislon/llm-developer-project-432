@@ -39,6 +39,24 @@ async def guard_context(
 
     for chunk in chunks:
         chunk_id = str(chunk["id"])
+
+        page = chunk.get("page")
+
+        invalid_page = (
+            page is not None
+            and type(page) not in (int, str)
+        )
+
+        invalid_metadata = any(
+            chunk.get(field) is not None
+            and not isinstance(chunk.get(field), str)
+            for field in ("section", "article", "brand")
+        )
+
+        if invalid_page or invalid_metadata:
+            report.suspicious_chunks.append(chunk_id)
+            continue
+
         text = chunk["text"]
 
         regex_verdict = detect_injection_regex(text)
@@ -48,9 +66,38 @@ async def guard_context(
 
         safe_chunk = {**chunk, "text": masked_text}
 
-        if regex_verdict.suspicious:
+        suspicious = regex_verdict.suspicious
+        llm_parts = [masked_text]
+        regex_parts = [text]
+
+        for field_name in ("page", "section", "article", "brand"):
+            value = chunk.get(field_name)
+
+            if isinstance(value, str) and value:
+                metadata_verdict = detect_injection_regex(value)
+
+                if metadata_verdict.suspicious:
+                    suspicious = True
+
+                regex_parts.append(value)
+
+                masked_value, metadata_entities = mask_pii(value)
+                safe_chunk[field_name] = masked_value
+                report.masked_pii += len(metadata_entities)
+
+                llm_parts.append(f"{field_name}: {masked_value}")
+
+        if not suspicious and len(regex_parts) > 1:
+            combined_verdict = detect_injection_regex(
+                " ".join(regex_parts)
+            )
+            suspicious = combined_verdict.suspicious
+
+        if suspicious:
             try:
-                verdict = await detect_injection_llm(masked_text)
+                verdict = await detect_injection_llm(
+                    "\n".join(llm_parts)
+                )
 
                 if not isinstance(verdict, InjectionVerdict):
                     raise TypeError("Некорректный вердикт LLM")
