@@ -161,3 +161,78 @@ def test_build_context_clean_text_not_changed():
 
     assert "Model AB-1234, power 2200 W, price 12990 rub." in result.text
     assert result.pii_findings == []
+
+def test_build_context_masks_pii_in_metadata():
+    phone = "+7 (912) 345-67-89"
+    email = "manager@example.com"
+
+    fragments = [
+        {
+            "id": "frag-001",
+            "document_id": "doc-001",
+            "ord": 0,
+            "section": f"Контакты: {phone}",
+            "article": "AB-1234",
+            "brand": f"Supplier: {email}",
+            "text": "Мощность: 2200 Вт.",
+        },
+    ]
+
+    result = build_context(fragments)
+
+    assert result.fragment_ids == ["frag-001"]
+    assert phone not in result.text
+    assert email not in result.text
+    assert "[PHONE_1]" in result.text
+    assert "[EMAIL_1]" in result.text
+    assert "AB-1234" in result.text
+    assert "Мощность: 2200 Вт." in result.text
+    assert len(result.pii_findings) == 2
+    assert result.size == len(result.text)
+
+    findings_repr = repr(result.pii_findings)
+    assert phone not in findings_repr
+    assert email not in findings_repr
+
+def test_build_context_preserves_existing_pii_placeholders():
+    fragments = [
+        {
+            "id": "frag-001",
+            "document_id": "doc-001",
+            "ord": 0,
+            "section": "Контакты: [PHONE_1]",
+            "brand": "Supplier: [EMAIL_1]",
+            "text": "Manager: [PHONE_2]. Power: 2200 W.",
+        },
+    ]
+
+    result = build_context(fragments)
+
+    assert result.fragment_ids == ["frag-001"]
+    assert "Контакты: [PHONE_1]" in result.text
+    assert "Supplier: [EMAIL_1]" in result.text
+    assert "Manager: [PHONE_2]. Power: 2200 W." in result.text
+    assert result.pii_findings == []
+    assert result.size == len(result.text)
+
+def test_build_context_does_not_mutate_input_fragments():
+    fragment = {
+        "id": "frag-001",
+        "document_id": "doc-001",
+        "ord": 0,
+        "section": "Contacts: +7 (912) 345-67-89",
+        "brand": "Supplier: manager@example.com",
+        "text": "Manager: manager@example.com. Power: 2200 W.",
+    }
+
+    original = fragment.copy()
+    fragments = [fragment]
+
+    result = build_context(fragments)
+
+    assert fragments == [original]
+    assert fragment == original
+
+    assert "+7 (912) 345-67-89" not in result.text
+    assert "manager@example.com" not in result.text
+    assert len(result.pii_findings) == 3

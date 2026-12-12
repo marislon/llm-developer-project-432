@@ -46,6 +46,15 @@ def build_context(
         fragment_id = fragment["id"]
         masking = mask_pii(fragment["text"])
         fragment = {**fragment, "text": masking.masked_text}
+        fragment_pii_findings = list(masking.findings)
+
+        for field in ("page", "section", "article", "brand"):
+            value = fragment.get(field)
+
+            if isinstance(value, str) and value:
+                metadata_masking = mask_pii(value)
+                fragment[field] = metadata_masking.masked_text
+                fragment_pii_findings.extend(metadata_masking.findings)
         normalized_text = " ".join(fragment["text"].split())
 
         if not normalized_text:
@@ -68,7 +77,7 @@ def build_context(
 
         blocks.append(block)
         fragment_ids.append(fragment_id)
-        pii_findings.extend(masking.findings)
+        pii_findings.extend(fragment_pii_findings)
 
         seen_ids.add(fragment_id)
         seen_texts.add(normalized_text)
