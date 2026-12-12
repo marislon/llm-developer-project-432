@@ -2,7 +2,11 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from app.services.retrieval import build_search_query, retrieve_context
+from app.services.retrieval import (
+    build_search_query,
+    retrieve_context,
+    retrieve_fragments,
+)
 
 
 def test_query_from_product_hint():
@@ -202,3 +206,62 @@ def test_query_numbers_pii_across_document_titles():
         )
 
     assert result == "blender [PHONE_1] passport [PHONE_2]"
+
+def test_retrieve_fragments():
+    conn = Mock()
+    document_ids = ["doc-1", "doc-2"]
+    query_vector = [1.0] + [0.0] * 767
+
+    fragments = [
+        {
+            "id": "frag-1",
+            "document_id": "doc-1",
+            "ord": 0,
+            "text": "Мощность чайника 2200 Вт",
+        },
+        {
+            "id": "frag-2",
+            "document_id": "doc-2",
+            "ord": 0,
+            "text": "Объём чайника 1,7 л",
+        },
+    ]
+
+    with (
+        patch(
+            "app.services.retrieval.embed_query",
+            return_value=query_vector,
+        ) as mock_embed,
+        patch(
+            "app.services.retrieval.search_hybrid",
+            return_value=fragments,
+        ) as mock_search,
+        patch(
+            "app.services.retrieval.build_context",
+        ) as mock_build_context,
+    ):
+        result = retrieve_fragments(
+            conn,
+            document_ids=document_ids,
+            product_hint="Чайник +375291234567",
+            limit=5,
+            similarity_threshold=0.4,
+        )
+
+    mock_embed.assert_called_once_with(
+        "Чайник [PHONE_1]"
+    )
+
+    mock_search.assert_called_once()
+
+    kwargs = mock_search.call_args.kwargs
+
+    assert kwargs["query"] == "Чайник [PHONE_1]"
+    assert kwargs["query_embedding"] == query_vector
+    assert kwargs["filters"].document_ids == document_ids
+    assert kwargs["limit"] == 5
+    assert kwargs["similarity_threshold"] == 0.4
+
+    mock_build_context.assert_not_called()
+
+    assert result == fragments

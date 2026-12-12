@@ -70,6 +70,33 @@ def build_search_query(
 
     return _renumber_pii_placeholders(" ".join(titles))
 
+def retrieve_fragments(
+    conn: psycopg.Connection,
+    document_ids: list[str],
+    product_hint: str | None = None,
+    limit: int = 10,
+    similarity_threshold: float = 0.25,
+) -> list[dict]:
+    """Получить релевантные фрагменты из выбранных документов."""
+
+    query = build_search_query(
+        conn,
+        document_ids,
+        product_hint,
+    )
+
+    query_embedding = embed_query(query)
+
+    return search_hybrid(
+        conn,
+        query=query,
+        query_embedding=query_embedding,
+        limit=limit,
+        similarity_threshold=similarity_threshold,
+        filters=SearchFilters(document_ids=document_ids),
+    )
+
+
 def retrieve_context(
     conn: psycopg.Connection,
     document_ids: list[str],
@@ -80,21 +107,12 @@ def retrieve_context(
 ) -> ContextResult:
     """Получить релевантный контекст из выбранных документов."""
 
-    query = build_search_query(
+    fragments = retrieve_fragments(
         conn,
-        document_ids,
-        product_hint,
-    )
-
-    query_embedding = embed_query(query)
-
-    fragments = search_hybrid(
-        conn,
-        query=query,
-        query_embedding=query_embedding,
+        document_ids=document_ids,
+        product_hint=product_hint,
         limit=limit,
         similarity_threshold=similarity_threshold,
-        filters=SearchFilters(document_ids=document_ids),
     )
 
     return build_context(
