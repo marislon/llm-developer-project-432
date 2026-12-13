@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     llm_model: str = "qwen2.5:3b"
     llm_cheap_model: str = "qwen2.5:3b"
     llm_disable_thinking: bool = False
+    llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
 
     llm_pricing: dict[str, ModelPricing] = Field(
         default_factory=lambda: {

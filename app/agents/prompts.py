@@ -25,7 +25,7 @@ _CHEAP_MODEL = settings.llm_cheap_model
 # обрывает stream по таймауту. 4096 хватает на размышления + JSON-ответ.
 _MODEL_SETTINGS = ModelSettings(
     max_tokens=4096,
-    temperature=0,
+    temperature=settings.llm_temperature,
     extra_body=(
         {"thinking": {"type": "disabled"}}
         if settings.llm_disable_thinking
