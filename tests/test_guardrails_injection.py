@@ -16,7 +16,7 @@ def test_injection_verdict_defaults():
 
     assert verdict.suspicious is False
     assert verdict.reason == ""
-
+    assert verdict.llm_failed is False
 
 @pytest.mark.parametrize(
     "text",
@@ -34,7 +34,7 @@ def test_detect_injection_regex_suspicious(text):
     assert isinstance(verdict, InjectionVerdict)
     assert verdict.suspicious is True
     assert verdict.reason
-
+    assert verdict.llm_failed is False
 
 def test_detect_injection_regex_clean():
     verdict = detect_injection_regex(
@@ -43,7 +43,7 @@ def test_detect_injection_regex_clean():
 
     assert verdict.suspicious is False
     assert verdict.reason == ""
-
+    assert verdict.llm_failed is False
 
 @pytest.mark.parametrize(
     ("suspicious", "reason", "llm_failed"),
@@ -78,5 +78,13 @@ def test_detect_injection_llm(
     assert isinstance(verdict, InjectionVerdict)
     assert verdict.suspicious is suspicious
     assert verdict.reason == reason
+    assert verdict.llm_failed is llm_failed
 
     mock_check.assert_awaited_once_with(text)
+
+def test_injection_verdict_positional_compatibility():
+    verdict = InjectionVerdict(True, "Обнаружена инъекция")
+
+    assert verdict.suspicious is True
+    assert verdict.reason == "Обнаружена инъекция"
+    assert verdict.llm_failed is False

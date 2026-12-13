@@ -13,6 +13,7 @@ class InjectionVerdict:
 
     suspicious: bool
     reason: str = ""
+    llm_failed: bool = False
 
 
 def detect_injection_regex(text: str) -> InjectionVerdict:
@@ -39,4 +40,5 @@ async def detect_injection_llm(text: str) -> InjectionVerdict:
     return InjectionVerdict(
         suspicious=result.is_suspicious,
         reason=result.reason,
+        llm_failed=result.llm_failed,
     )
