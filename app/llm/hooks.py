@@ -53,13 +53,14 @@ class LLMCallHooks(RunHooks):
                 output_tokens=output_tokens,
             )
 
-        except Exception as exc:
-            log.exception(
+
+        except Exception as exc:  # noqa: BLE001
+            log.error(
                 "llm_call_metrics_failed",
                 agent=agent.name,
                 model=agent.model,
                 job_id=job_id,
-                error=repr(exc),
+                error_type=type(exc).__name__,
             )
             return
 
@@ -74,13 +75,14 @@ class LLMCallHooks(RunHooks):
                 duration_ms=duration_ms,
             )
 
-        except Exception as exc:
-            log.exception(
+
+        except Exception as exc:  # noqa: BLE001
+            log.error(
                 "llm_call_record_failed",
                 agent=agent.name,
                 model=agent.model,
                 job_id=job_id,
-                error=repr(exc),
+                error_type=type(exc).__name__,
             )
 
         log.info(

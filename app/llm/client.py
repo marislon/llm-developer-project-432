@@ -94,7 +94,7 @@ async def run_agent(agent: Agent, prompt: str):
                     "llm_call_failed",
                     agent=agent.name,
                     attempt=attempt,
-                    error=repr(exc),
+                    error_type=type(exc).__name__,
                 )
                 raise
 
@@ -107,7 +107,7 @@ async def run_agent(agent: Agent, prompt: str):
                 agent=agent.name,
                 attempt=attempt,
                 delay_s=round(delay, 2),
-                error=repr(exc),
+                error_type=type(exc).__name__,
             )
 
             await asyncio.sleep(delay)

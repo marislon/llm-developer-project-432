@@ -123,7 +123,7 @@ async def _generate_with_healing(
             log.warning(
                 "card_validation_failed",
                 attempt=attempt + 1,
-                error=str(exc),
+                error_type=type(exc).__name__,
             )
             if isinstance(exc, ValidationError) and original_data is None:
                 original_data = json.loads(_ensure_json(invalid_response))
