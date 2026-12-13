@@ -539,6 +539,9 @@ def test_guard_context_clean(monkeypatch):
     safe_chunks, report = asyncio.run(guard_context(chunks))
 
     assert safe_chunks == chunks
+    assert report.retrieved_chunks == 2
+    assert report.accepted_chunks == 2
+    assert report.context_chunks == 0
     assert report.masked_pii == 0
     assert report.suspicious_chunks == []
     assert not report.needs_review
@@ -941,6 +944,9 @@ def test_guard_context_rejects_invalid_metadata_types(monkeypatch):
     )
 
     assert safe_chunks == [original_chunks[0]]
+    assert report.retrieved_chunks == 6
+    assert report.accepted_chunks == 1
+    assert report.context_chunks == 0
 
     assert report.suspicious_chunks == [
         "c2",
@@ -1022,6 +1028,9 @@ def test_guard_context_excludes_injection(monkeypatch):
     safe_chunks, report = asyncio.run(guard_context(chunks))
 
     assert safe_chunks == [chunks[0]]
+    assert report.retrieved_chunks == 2
+    assert report.accepted_chunks == 1
+    assert report.context_chunks == 0
     assert report.suspicious_chunks == ["c2"]
 
     mock_llm.assert_awaited_once_with(chunks[1]["text"])
@@ -1047,6 +1056,9 @@ def test_guard_context_llm_false_positive(monkeypatch):
     safe_chunks, report = asyncio.run(guard_context(chunks))
 
     assert safe_chunks == chunks
+    assert report.retrieved_chunks == 1
+    assert report.accepted_chunks == 1
+    assert report.context_chunks == 0
     assert report.suspicious_chunks == []
 
     mock_llm.assert_awaited_once()
@@ -1075,6 +1087,9 @@ def test_guard_context_masks_pii_before_llm(monkeypatch):
     safe_chunks, report = asyncio.run(guard_context(chunks))
 
     assert safe_chunks == []
+    assert report.retrieved_chunks == 1
+    assert report.accepted_chunks == 0
+    assert report.context_chunks == 0
     assert report.masked_pii == 1
     assert report.suspicious_chunks == ["c1"]
 
@@ -1100,6 +1115,9 @@ def test_guard_context_fail_closed(monkeypatch):
     safe_chunks, report = asyncio.run(guard_context(chunks))
 
     assert safe_chunks == []
+    assert report.retrieved_chunks == 1
+    assert report.accepted_chunks == 0
+    assert report.context_chunks == 0
     assert report.suspicious_chunks == ["c1"]
 
     mock_llm.assert_awaited_once()
@@ -1120,6 +1138,9 @@ def test_guard_context_invalid_verdict(monkeypatch):
     safe_chunks, report = asyncio.run(guard_context(chunks))
 
     assert safe_chunks == []
+    assert report.retrieved_chunks == 1
+    assert report.accepted_chunks == 0
+    assert report.context_chunks == 0
     assert report.suspicious_chunks == ["c1"]
 
 
@@ -1145,6 +1166,9 @@ def test_guard_context_needs_review(monkeypatch):
     safe_chunks, report = asyncio.run(guard_context(chunks))
 
     assert safe_chunks == [chunks[3]]
+    assert report.retrieved_chunks == 4
+    assert report.accepted_chunks == 1
+    assert report.context_chunks == 0
     assert report.suspicious_chunks == ["c1", "c2", "c3"]
     assert report.needs_review is True
     assert mock_llm.await_count == 3
@@ -1154,6 +1178,9 @@ def test_guard_context_empty():
     safe_chunks, report = asyncio.run(guard_context([]))
 
     assert safe_chunks == []
+    assert report.retrieved_chunks == 0
+    assert report.accepted_chunks == 0
+    assert report.context_chunks == 0
     assert report.masked_pii == 0
     assert report.suspicious_chunks == []
     assert not report.needs_review

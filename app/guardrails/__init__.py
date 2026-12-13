@@ -83,7 +83,9 @@ async def guard_context(
     """Проверить и очистить фрагменты контекста."""
 
     safe_chunks: list[dict] = []
-    report = GuardReport()
+    report = GuardReport(
+        retrieved_chunks=len(chunks),
+    )
 
     for chunk in chunks:
         chunk_id = str(chunk["id"])
@@ -159,6 +161,8 @@ async def guard_context(
                 continue
 
         safe_chunks.append(safe_chunk)
+
+    report.accepted_chunks = len(safe_chunks)
 
     return safe_chunks, report
 
