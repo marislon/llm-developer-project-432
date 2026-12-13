@@ -77,6 +77,28 @@ class GuardReport:
         data["needs_review"] = self.needs_review
         return data
 
+def _register_excluded_chunk(
+    report: GuardReport,
+    *,
+    chunk_id: str,
+    reason_code: str,
+    reason: str,
+    llm_checked: bool = False,
+    llm_failed: bool = False,
+) -> None:
+    """Зарегистрировать исключённый фрагмент."""
+    report.suspicious_chunks.append(chunk_id)
+    report.excluded_chunks.append(
+        ExcludedChunk(
+            chunk_id=chunk_id,
+            reason_code=reason_code,
+            reason=reason,
+            llm_checked=llm_checked,
+            llm_failed=llm_failed,
+        )
+    )
+
+
 async def guard_context(
     chunks: list[dict],
 ) -> tuple[list[dict], GuardReport]:
@@ -104,7 +126,14 @@ async def guard_context(
         )
 
         if invalid_page or invalid_metadata:
-            report.suspicious_chunks.append(chunk_id)
+            _register_excluded_chunk(
+                report,
+                chunk_id=chunk_id,
+                reason_code="INVALID_METADATA",
+                reason="Некорректные метаданные",
+                llm_checked=False,
+                llm_failed=False,
+            )
             continue
 
         text = chunk["text"]
@@ -148,16 +177,48 @@ async def guard_context(
                 verdict = await detect_injection_llm(
                     "\n".join(llm_parts)
                 )
-
-                if not isinstance(verdict, InjectionVerdict):
-                    raise TypeError("Некорректный вердикт LLM")
-
             except Exception:  # noqa: BLE001
-                report.suspicious_chunks.append(chunk_id)
+                _register_excluded_chunk(
+                    report,
+                    chunk_id=chunk_id,
+                    reason_code="LLM_CHECK_FAILED",
+                    reason="Ошибка проверки LLM",
+                    llm_checked=True,
+                    llm_failed=True,
+                )
+                continue
+
+            if not isinstance(verdict, InjectionVerdict):
+                _register_excluded_chunk(
+                    report,
+                    chunk_id=chunk_id,
+                    reason_code="INVALID_LLM_VERDICT",
+                    reason="Некорректный вердикт LLM",
+                    llm_checked=True,
+                    llm_failed=True,
+                )
+                continue
+
+            if verdict.llm_failed:
+                _register_excluded_chunk(
+                    report,
+                    chunk_id=chunk_id,
+                    reason_code="LLM_CHECK_FAILED",
+                    reason="Ошибка проверки LLM",
+                    llm_checked=True,
+                    llm_failed=True,
+                )
                 continue
 
             if verdict.suspicious:
-                report.suspicious_chunks.append(chunk_id)
+                _register_excluded_chunk(
+                    report,
+                    chunk_id=chunk_id,
+                    reason_code="PROMPT_INJECTION",
+                    reason="Подтверждена prompt injection",
+                    llm_checked=True,
+                    llm_failed=False,
+                )
                 continue
 
         safe_chunks.append(safe_chunk)
