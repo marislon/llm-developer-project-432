@@ -10,6 +10,7 @@ class ContextResult:
     fragment_ids: list[str]
     size: int
     pii_findings: list[PIIFinding] = dataclasses.field(default_factory=list)
+    guard_report: dict | None = None
 
 def format_fragment(fragment: dict) -> str:
     lines = [

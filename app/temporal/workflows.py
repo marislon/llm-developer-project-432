@@ -168,6 +168,7 @@ class DocumentCardWorkflow:
     """Генерация карточки товара по документам поставщика."""
 
     def __init__(self) -> None:
+        self._guard_report: dict | None = None
         self._human_decision: str | None = None
         self._waiting_for_human = False
         self._can_human_approve = False
@@ -204,6 +205,7 @@ class DocumentCardWorkflow:
                 result_json,
                 error,
                 attempts,
+                self._guard_report,
             ],
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=RetryPolicy(maximum_attempts=3),
@@ -212,7 +214,7 @@ class DocumentCardWorkflow:
     async def _wait_for_human(
         self,
         job_id: str,
-        draft_json: str,
+        draft_json: str | None,
         error: str,
         attempts: int,
         can_approve: bool,
@@ -276,6 +278,13 @@ class DocumentCardWorkflow:
                 non_retryable=True,
             ) from exc
 
+        self._guard_report = context.get("guard_report")
+        if self._guard_report and self._guard_report.get("blocked"):
+            await self._wait_for_human(
+                job_id, None, self._guard_report["block_reason"], 0, False,
+            )
+            return
+
         max_attempts = 3
         feedback: list[str] = []
         sources_valid = False
@@ -289,12 +298,13 @@ class DocumentCardWorkflow:
             )
 
             try:
-                draft_json = await workflow.execute_activity(
+                generated = await workflow.execute_activity(
                     generate_from_context_activity,
                     args=[
                         context["text"],
                         product_hint,
                         feedback or None,
+                        *([attempt] if self._guard_report is not None else []),
                     ],
                     start_to_close_timeout=timedelta(seconds=600),
                     retry_policy=RetryPolicy(maximum_attempts=3),
@@ -311,6 +321,24 @@ class DocumentCardWorkflow:
                 ) from exc
 
 
+            if isinstance(generated, dict):
+                draft_json = generated["draft_json"]
+                output = generated["guard_report"]
+                if self._guard_report is None:
+                    self._guard_report = {}
+                security = self._guard_report
+                security["output_masked_pii"] = (
+                    security.get("output_masked_pii", 0) + output.get("output_masked_pii", 0)
+                )
+                security.setdefault("output_events", []).extend(output.get("output_events", []))
+                if output.get("blocked"):
+                    security.update(blocked=True, block_reason=output["block_reason"])
+                    await self._wait_for_human(
+                        job_id, None, output["block_reason"], attempt, False,
+                    )
+                    return
+            else:
+                draft_json = generated
             draft = json.loads(draft_json)
 
             await self._set_job_status(

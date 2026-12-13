@@ -1,9 +1,11 @@
 """Получение релевантного контекста для RAG-пайплайна."""
+import asyncio
 import re
 from pathlib import Path
 
 import psycopg
 
+from app.guardrails import guard_context
 from app.guardrails.pii import mask_pii
 from app.repositories.documents import get_document
 from app.repositories.fragments import SearchFilters, search_hybrid
@@ -115,7 +117,14 @@ def retrieve_context(
         similarity_threshold=similarity_threshold,
     )
 
-    return build_context(
-        fragments,
-        max_chars=max_chars,
-    )
+    safe_fragments, report = asyncio.run(guard_context(fragments))
+    context = build_context(safe_fragments, max_chars=max_chars)
+    report.context_chunks = len(context.fragment_ids)
+    if report.needs_review or (fragments and not context.fragment_ids):
+        report.blocked = True
+        report.block_reason = (
+            "Превышен порог подозрительных фрагментов"
+            if report.needs_review else "Нет безопасного контекста"
+        )
+    context.guard_report = report.to_dict()
+    return context

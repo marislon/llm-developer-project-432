@@ -31,6 +31,9 @@ async def _submit_human_decision(
             detail="Job is not waiting for human decision",
         )
 
+    if decision == "approve" and (job.get("guard_report") or {}).get("blocked"):
+        raise HTTPException(status_code=409, detail="Job blocked by guardrails")
+
     client = await _client()
     handle = client.get_workflow_handle(wf_id)
 
@@ -105,6 +108,7 @@ async def workflow_status(wf_id: str):
         "status": job["status"],
         "attempts": job["attempts"],
         "error": job["error"],
+        **({"guard_report": job["guard_report"]} if job.get("guard_report") is not None else {}),
     }
 
 
@@ -144,4 +148,5 @@ async def workflow_result(wf_id: str):
         "id": wf_id,
         "status": job["status"],
         "result": job["result"],
+        **({"guard_report": job["guard_report"]} if job.get("guard_report") is not None else {}),
     }

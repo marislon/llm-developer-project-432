@@ -11,11 +11,13 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from app.core.db import connection
+from app.guardrails.pii import mask_pii
 from app.repositories import jobs as jobs_repo
 from app.schemas import CardDraft, SourceReference, SupplierFacts
 from app.services import retrieval, steps, validation
 from app.services.documents import process_document
 from app.services.indexing import index_document
+from app.services.output_guard import check_card
 
 
 @activity.defn
@@ -46,6 +48,7 @@ def update_job_status_activity(
     result_json: str | None = None,
     error: str | None = None,
     attempts: int | None = None,
+    guard_report: dict | None = None,
 ) -> None:
     result = (
         CardDraft.model_validate_json(result_json)
@@ -59,6 +62,7 @@ def update_job_status_activity(
         result=result,
         error=error,
         attempts=attempts,
+        guard_report=guard_report,
     )
 
 @activity.defn
@@ -86,29 +90,37 @@ def retrieve_context_activity(
             product_hint,
         )
 
-    if not context.fragment_ids:
+    if not context.fragment_ids and not (context.guard_report or {}).get("blocked"):
         raise ApplicationError(
             "Не найден релевантный контекст",
             non_retryable=True,
         )
 
-    return asdict(context)
+    result = asdict(context)
+    if result["guard_report"] is None:
+        del result["guard_report"]
+    return result
 
 @activity.defn
 async def generate_from_context_activity(
     context: str,
     product_hint: str | None = None,
     feedback: list[str] | None = None,
-) -> str:
+    attempt: int = 1,
+) -> dict:
     """Сгенерировать карточку на основе контекста документов."""
 
+    if product_hint:
+        product_hint, _ = mask_pii(product_hint)
     draft = await steps.generate_from_context(
         context=context,
         product_hint=product_hint,
         feedback=feedback,
     )
 
-    return draft.model_dump_json()
+    report: dict = {}
+    safe = check_card(draft, attempt, report)
+    return {"draft_json": safe.model_dump_json() if safe else None, "guard_report": report}
 
 @activity.defn
 def validate_sources_activity(
@@ -139,6 +151,8 @@ async def critique_from_context_activity(
 
     draft = CardDraft.model_validate_json(draft_json)
 
+    if product_hint:
+        product_hint, _ = mask_pii(product_hint)
     report = await steps.critique_from_context(
         context=context,
         draft=draft,

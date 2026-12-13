@@ -170,9 +170,10 @@ async def test_generate_from_context_activity(
         feedback=feedback,
     )
 
-    assert isinstance(result, str)
+    assert isinstance(result, dict)
+    assert result["guard_report"] == {}
 
-    restored_draft = CardDraft.model_validate_json(result)
+    restored_draft = CardDraft.model_validate_json(result["draft_json"])
 
     assert restored_draft == expected_draft
 

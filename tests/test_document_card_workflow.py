@@ -92,7 +92,8 @@ async def mock_generate_from_context_activity(
     context: str,
     product_hint: str | None = None,
     feedback: list[str] | None = None,
-) -> str:
+    attempt: int = 1,
+) -> dict:
     if feedback is not None:
         expected_feedback = {
             "invalid_source": [
@@ -140,7 +141,7 @@ async def mock_generate_from_context_activity(
         ],
     )
 
-    return draft.model_dump_json()
+    return {"draft_json": draft.model_dump_json(), "guard_report": {}}
 
 @activity.defn(name="validate_sources_activity")
 async def mock_validate_sources_activity(
@@ -518,16 +519,18 @@ async def test_document_card_workflow_propagates_context(db_pool):
         }
     @activity.defn(name="generate_from_context_activity")
     async def capture_context_activity(
-        context: str,
-        product_hint: str | None = None,
-        feedback: list[str] | None = None,
-    ) -> str:
+            context: str,
+            product_hint: str | None = None,
+            feedback: list[str] | None = None,
+            attempt: int = 1,
+    ) -> dict:
         captured_contexts.append(get_contextvars())
 
         return await mock_generate_from_context_activity(
             context,
             product_hint,
             feedback,
+            attempt,
         )
 
     async with await WorkflowEnvironment.start_local() as env:
