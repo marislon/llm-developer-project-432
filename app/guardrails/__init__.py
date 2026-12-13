@@ -87,6 +87,8 @@ def _register_excluded_chunk(
     llm_failed: bool = False,
 ) -> None:
     """Зарегистрировать исключённый фрагмент."""
+    if llm_failed:
+        report.llm_failures += 1
     report.suspicious_chunks.append(chunk_id)
     report.excluded_chunks.append(
         ExcludedChunk(
@@ -109,7 +111,21 @@ async def guard_context(
         retrieved_chunks=len(chunks),
     )
 
-    for chunk in chunks:
+    for index, chunk in enumerate(chunks):
+        if (
+            not isinstance(chunk, dict)
+            or "id" not in chunk
+            or chunk["id"] is None
+            or not isinstance(chunk.get("text"), str)
+        ):
+            _register_excluded_chunk(
+                report,
+                chunk_id=f"invalid_chunk_{index}",
+                reason_code="INVALID_CHUNK",
+                reason="Некорректная структура фрагмента",
+            )
+            continue
+
         chunk_id = str(chunk["id"])
 
         page = chunk.get("page")
@@ -173,6 +189,7 @@ async def guard_context(
             suspicious = combined_verdict.suspicious
 
         if suspicious:
+            report.llm_checks += 1
             try:
                 verdict = await detect_injection_llm(
                     "\n".join(llm_parts)
@@ -188,7 +205,12 @@ async def guard_context(
                 )
                 continue
 
-            if not isinstance(verdict, InjectionVerdict):
+            if (
+                not isinstance(verdict, InjectionVerdict)
+                or type(verdict.suspicious) is not bool
+                or type(verdict.llm_failed) is not bool
+                or not isinstance(verdict.reason, str)
+            ):
                 _register_excluded_chunk(
                     report,
                     chunk_id=chunk_id,
