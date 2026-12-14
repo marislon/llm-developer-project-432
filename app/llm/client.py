@@ -24,6 +24,30 @@ from app.llm.hooks import LLMCallHooks
 log = get_logger(__name__)
 
 _client_configured = False
+_request_lock = asyncio.Lock()
+_last_request_started: float | None = None
+
+
+async def _wait_for_request_slot() -> None:
+    """Соблюдать минимальный интервал между запусками агентов."""
+    global _last_request_started
+
+    interval = settings.llm_min_request_interval_s
+
+    if interval <= 0:
+        return
+
+    async with _request_lock:
+        loop = asyncio.get_running_loop()
+
+        if _last_request_started is not None:
+            elapsed = loop.time() - _last_request_started
+            delay = interval - elapsed
+
+            if delay > 0:
+                await asyncio.sleep(delay)
+
+        _last_request_started = loop.time()
 
 
 def setup_llm() -> None:
@@ -72,6 +96,8 @@ async def run_agent(agent: Agent, prompt: str):
 
     for attempt in range(1, max_retries + 1):
         try:
+            await _wait_for_request_slot()
+
             hooks = LLMCallHooks()
 
             result = await asyncio.wait_for(

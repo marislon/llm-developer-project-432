@@ -40,6 +40,7 @@ class Settings(BaseSettings):
 
     llm_timeout_s: float = 120.0
     llm_max_retries: int = 3
+    llm_min_request_interval_s: float = Field(default=0.0, ge=0.0)
     confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
     embedding_model: str = "google/embeddinggemma-300m"
     embedding_dimension: int = Field(default=768, gt=0)

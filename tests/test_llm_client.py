@@ -13,6 +13,24 @@ from app.llm import client
 
 
 @pytest.fixture(autouse=True)
+def _reset_request_limiter(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "llm_min_request_interval_s",
+        0.0,
+    )
+    monkeypatch.setattr(
+        client,
+        "_last_request_started",
+        None,
+    )
+    monkeypatch.setattr(
+        client,
+        "_request_lock",
+        client.asyncio.Lock(),
+    )
+
+@pytest.fixture(autouse=True)
 def _pricing_for_test_model(monkeypatch):
     monkeypatch.setitem(
         settings.llm_pricing,
@@ -409,3 +427,85 @@ async def test_detector_records_cost_in_db(monkeypatch, anyio_backend, db_pool):
         with db_pool.connection() as conn:
             conn.execute("DELETE FROM llm_calls WHERE job_id = %s", (job_id,))
             conn.execute("DELETE FROM jobs WHERE id = %s", (job_id,))
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_request_limiter_disabled(monkeypatch, anyio_backend):
+    sleep_mock = AsyncMock()
+
+    monkeypatch.setattr(client.asyncio, "sleep", sleep_mock)
+
+    await client._wait_for_request_slot()
+    await client._wait_for_request_slot()
+
+    sleep_mock.assert_not_awaited()
+    assert client._last_request_started is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_request_limiter_enforces_interval(
+    monkeypatch, anyio_backend
+):
+    monkeypatch.setattr(
+        settings,
+        "llm_min_request_interval_s",
+        21.0,
+    )
+
+    clock = Mock(side_effect=[100.0, 105.0, 121.0])
+    fake_loop = SimpleNamespace(time=clock)
+    sleep_mock = AsyncMock()
+
+    monkeypatch.setattr(
+        client.asyncio,
+        "get_running_loop",
+        lambda: fake_loop,
+    )
+    monkeypatch.setattr(client.asyncio, "sleep", sleep_mock)
+
+    await client._wait_for_request_slot()
+
+    sleep_mock.assert_not_awaited()
+    assert client._last_request_started == 100.0
+
+    await client._wait_for_request_slot()
+
+    sleep_mock.assert_awaited_once_with(16.0)
+    assert client._last_request_started == 121.0
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_request_limiter_applied_on_retry(
+    monkeypatch, anyio_backend
+):
+    agent = Agent(
+        name="TestAgent",
+        model="qwen2.5:3b",
+    )
+
+    monkeypatch.setattr(client, "setup_llm", Mock())
+    monkeypatch.setattr(settings, "llm_max_retries", 3)
+
+    limiter_mock = AsyncMock()
+    monkeypatch.setattr(
+        client,
+        "_wait_for_request_slot",
+        limiter_mock,
+    )
+
+    runner_mock = AsyncMock(
+        side_effect=[
+            TimeoutError("Temporary timeout"),
+            SimpleNamespace(final_output="Test output"),
+        ]
+    )
+
+    monkeypatch.setattr(client.Runner, "run", runner_mock)
+    monkeypatch.setattr(client.asyncio, "sleep", AsyncMock())
+
+    output = await client.run_agent(agent, "Test prompt")
+
+    assert output == "Test output"
+    assert runner_mock.await_count == 2
+    assert limiter_mock.await_count == 2
