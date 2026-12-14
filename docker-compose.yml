@@ -29,8 +29,20 @@ services:
       timeout: 5s
       retries: 10
 
+  temporal-init:
+    image: temporalio/temporal:1.8.2
+    user: "0:0"
+    entrypoint: ["sh", "-c"]
+    command: ["chown 1000:1000 /var/lib/temporal"]
+    volumes:
+      - temporal_data:/var/lib/temporal
+    restart: "no"
+
   temporal:
     image: temporalio/temporal:1.8.2
+    depends_on:
+      temporal-init:
+        condition: service_completed_successfully
     command: server start-dev --ip 0.0.0.0 --db-filename /var/lib/temporal/temporal.db
     ports:
       - "7233:7233"
