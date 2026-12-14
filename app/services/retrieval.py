@@ -117,14 +117,60 @@ def retrieve_context(
         similarity_threshold=similarity_threshold,
     )
 
-    safe_fragments, report = asyncio.run(guard_context(fragments))
-    context = build_context(safe_fragments, max_chars=max_chars)
+    return asyncio.run(
+        _build_guarded_context(
+            fragments,
+            max_chars=max_chars,
+        )
+    )
+
+async def _build_guarded_context(
+    fragments: list[dict],
+    max_chars: int,
+) -> ContextResult:
+    """Проверить фрагменты и сформировать безопасный контекст."""
+
+    safe_fragments, report = await guard_context(fragments)
+
+    context = build_context(
+        safe_fragments,
+        max_chars=max_chars,
+    )
+
     report.context_chunks = len(context.fragment_ids)
+
     if report.needs_review or (fragments and not context.fragment_ids):
         report.blocked = True
         report.block_reason = (
             "Превышен порог подозрительных фрагментов"
-            if report.needs_review else "Нет безопасного контекста"
+            if report.needs_review
+            else "Нет безопасного контекста"
         )
+
     context.guard_report = report.to_dict()
+
     return context
+
+async def retrieve_context_async(
+    conn: psycopg.Connection,
+    document_ids: list[str],
+    product_hint: str | None = None,
+    limit: int = 10,
+    max_chars: int = 6000,
+    similarity_threshold: float = 0.25,
+) -> ContextResult:
+    """Асинхронно получить безопасный контекст для RAG."""
+
+    fragments = await asyncio.to_thread(
+        retrieve_fragments,
+        conn,
+        document_ids=document_ids,
+        product_hint=product_hint,
+        limit=limit,
+        similarity_threshold=similarity_threshold,
+    )
+
+    return await _build_guarded_context(
+        fragments,
+        max_chars=max_chars,
+    )

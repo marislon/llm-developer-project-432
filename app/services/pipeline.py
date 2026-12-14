@@ -7,7 +7,7 @@ import psycopg
 from app.core.logging import get_logger
 from app.guardrails.pii import mask_pii
 from app.services.output_guard import check_card
-from app.services.retrieval import retrieve_context
+from app.services.retrieval import retrieve_context_async
 from app.services.steps import (
     critique,
     critique_from_context,
@@ -54,8 +54,7 @@ async def run_rag_pipeline_with_context(
 ):
     """Генерация карточки на основе документов поставщика."""
 
-    context = await asyncio.to_thread(
-        retrieve_context,
+    context = await retrieve_context_async(
         conn,
         document_ids,
         product_hint,

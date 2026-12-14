@@ -63,25 +63,27 @@ def test_update_job_status_activity(db_pool):
                 "DELETE FROM jobs WHERE id = %s",
                 (job_id,),
             )
-def test_retrieve_context_activity(db_pool, monkeypatch):
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_retrieve_context_activity(db_pool, monkeypatch):
     expected_context = ContextResult(
         text="Мощность чайника: 2200 Вт",
         fragment_ids=["fragment-1"],
         size=25,
     )
 
-    def fake_retrieve_context(conn, document_ids, product_hint):
+    async def fake_retrieve_context(conn, document_ids, product_hint):
         assert document_ids == ["document-1"]
         assert product_hint == "Чайник"
         return expected_context
 
     monkeypatch.setattr(
         activities.retrieval,
-        "retrieve_context",
+        "retrieve_context_async",
         fake_retrieve_context,
     )
 
-    result = activities.retrieve_context_activity(
+    result = await activities.retrieve_context_activity(
         ["document-1"],
         "Чайник",
     )
@@ -93,8 +95,11 @@ def test_retrieve_context_activity(db_pool, monkeypatch):
         "pii_findings": [],
     }
 
-def test_retrieve_context_activity_empty_context(db_pool, monkeypatch):
-    def fake_retrieve_context(conn, document_ids, product_hint):
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_retrieve_context_activity_empty_context(db_pool, monkeypatch):
+    async def fake_retrieve_context(conn, document_ids, product_hint):
         return ContextResult(
             text="",
             fragment_ids=[],
@@ -103,12 +108,12 @@ def test_retrieve_context_activity_empty_context(db_pool, monkeypatch):
 
     monkeypatch.setattr(
         activities.retrieval,
-        "retrieve_context",
+        "retrieve_context_async",
         fake_retrieve_context,
     )
 
     with pytest.raises(ApplicationError) as exc_info:
-        activities.retrieve_context_activity(
+        await activities.retrieve_context_activity(
             ["document-1"],
             "Чайник",
         )

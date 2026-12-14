@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -29,7 +29,11 @@ async def test_pipeline_blocks_before_generation(monkeypatch):
     from app.services.context_builder import ContextResult
 
     context = ContextResult("", [], 0, guard_report={"blocked": True, "needs_review": True})
-    monkeypatch.setattr(pipeline, "retrieve_context", lambda *args: context)
+    monkeypatch.setattr(
+        pipeline,
+        "retrieve_context_async",
+        AsyncMock(return_value=context),
+    )
     generate = Mock()
     monkeypatch.setattr(pipeline, "generate_from_context", generate)
     report = {}

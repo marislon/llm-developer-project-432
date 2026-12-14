@@ -34,7 +34,7 @@ async def test_rag_pipeline_approved():
 
     with (
         patch(
-            "app.services.pipeline.retrieve_context",
+            "app.services.pipeline.retrieve_context_async",
             return_value=context,
         ) as mock_retrieve,
         patch(
@@ -112,7 +112,7 @@ async def test_rag_pipeline_regenerate():
 
     with (
         patch(
-            "app.services.pipeline.retrieve_context",
+            "app.services.pipeline.retrieve_context_async",
             return_value=context,
         ) as mock_retrieve,
         patch(
@@ -173,7 +173,7 @@ async def test_rag_pipeline_rejected():
 
     with (
         patch(
-            "app.services.pipeline.retrieve_context",
+            "app.services.pipeline.retrieve_context_async",
             return_value=context,
         ) as mock_retrieve,
         patch(
@@ -217,7 +217,7 @@ async def test_rag_pipeline_empty_context():
 
     with (
         patch(
-            "app.services.pipeline.retrieve_context",
+            "app.services.pipeline.retrieve_context_async",
             return_value=context,
         ) as mock_retrieve,
         patch(
@@ -275,7 +275,7 @@ async def test_rag_pipeline_fake_generator_source():
 
     with (
         patch(
-            "app.services.pipeline.retrieve_context",
+            "app.services.pipeline.retrieve_context_async",
             return_value=context,
         ),
         patch(
@@ -352,7 +352,7 @@ async def test_rag_pipeline_invalid_critic_source():
 
     with (
         patch(
-            "app.services.pipeline.retrieve_context",
+            "app.services.pipeline.retrieve_context_async",
             return_value=context,
         ),
         patch(
@@ -411,7 +411,7 @@ async def test_rag_pipeline_persistent_invalid_sources():
 
     with (
         patch(
-            "app.services.pipeline.retrieve_context",
+            "app.services.pipeline.retrieve_context_async",
             return_value=context,
         ),
         patch(
@@ -488,7 +488,7 @@ async def test_rag_pipeline_with_context(
 
     with (
         patch(
-            "app.services.pipeline.retrieve_context",
+            "app.services.pipeline.retrieve_context_async",
             return_value=context,
         ) as mock_retrieve,
         patch(

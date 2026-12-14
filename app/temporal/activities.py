@@ -77,14 +77,14 @@ def index_document_activity(document_id: str) -> int:
     return index_document(document_id)
 
 @activity.defn
-def retrieve_context_activity(
+async def retrieve_context_activity(
     document_ids: list[str],
     product_hint: str | None = None,
 ) -> dict:
     """Получить релевантный контекст для генерации карточки."""
 
     with connection() as conn:
-        context = retrieval.retrieve_context(
+        context = await retrieval.retrieve_context_async(
             conn,
             document_ids,
             product_hint,

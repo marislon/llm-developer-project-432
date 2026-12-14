@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import Mock, patch
 
 import pytest
@@ -5,6 +6,7 @@ import pytest
 from app.services.retrieval import (
     build_search_query,
     retrieve_context,
+    retrieve_context_async,
     retrieve_fragments,
 )
 
@@ -265,3 +267,49 @@ def test_retrieve_fragments():
     mock_build_context.assert_not_called()
 
     assert result == fragments
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_retrieve_context_async_preserves_event_loop():
+    from app.services import retrieval
+
+    caller_loop = asyncio.get_running_loop()
+    original_guard_context = retrieval.guard_context
+    observed_loops = []
+
+    fragments = [
+        {
+            "id": "frag-1",
+            "document_id": "doc-1",
+            "ord": 0,
+            "text": "Мощность чайника 2200 Вт",
+        }
+    ]
+
+    async def tracked_guard_context(*args, **kwargs):
+        observed_loops.append(asyncio.get_running_loop())
+        return await original_guard_context(*args, **kwargs)
+
+    with (
+        patch(
+            "app.services.retrieval.retrieve_fragments",
+            return_value=fragments,
+        ),
+        patch(
+            "app.services.retrieval.guard_context",
+            side_effect=tracked_guard_context,
+        ),
+    ):
+        result = await retrieve_context_async(
+            Mock(),
+            document_ids=["doc-1"],
+            product_hint="Чайник",
+        )
+
+    assert len(observed_loops) == 1
+    assert observed_loops[0] is caller_loop
+    assert result.fragment_ids == ["frag-1"]
+    assert "Мощность чайника 2200 Вт" in result.text
+    assert result.guard_report["context_chunks"] == 1
+    assert result.guard_report["blocked"] is False
