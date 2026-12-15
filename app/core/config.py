@@ -33,7 +33,6 @@ class Settings(BaseSettings):
     )
 
     database_url: str = "postgresql://card:card@127.0.0.1:5435/card"
-    rabbitmq_url: str = "amqp://card:card@localhost:5672//"
 
     temporal_host: str = "localhost:7233"
     temporal_task_queue: str = "card-queue"

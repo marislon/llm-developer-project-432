@@ -16,7 +16,7 @@ from app.repositories import documents as documents_repo
 from app.repositories import fragments as fragments_repo
 from app.routers import documents, workflows
 from app.schemas import CardDraft, CritiqueReport, SourceReference
-from app.services import retrieval, steps
+from app.services import pipeline, retrieval
 from app.temporal import activities
 from app.temporal.workflows import DocumentCardWorkflow, DocumentWorkflow
 
@@ -67,14 +67,14 @@ def build_fake_run_agent(
     critic_prompts: list[str],
 ):
     async def fake_run_agent(agent, prompt: str):
-        if agent is steps.rag_generator_agent:
+        if agent is pipeline.rag_generator_agent:
             generator_prompts.append(prompt)
             source_id = fragment_id
             if invalid_fragment_id is not None and len(generator_prompts) == 1:
                 source_id = invalid_fragment_id
             return build_card_draft(source_id).model_dump_json()
 
-        if agent is steps.rag_critic_agent:
+        if agent is pipeline.rag_critic_agent:
             critic_prompts.append(prompt)
             return build_critique_report(
                 fragment_id
@@ -169,7 +169,7 @@ def configure_model_mocks(
     critic_prompts: list[str],
 ):
     monkeypatch.setattr(
-        steps,
+        pipeline,
         "run_agent",
         build_fake_run_agent(
             fragment_id, invalid_fragment_id, generator_prompts, critic_prompts

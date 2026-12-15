@@ -156,7 +156,7 @@ async def test_generate_from_context_activity(
     )
 
     monkeypatch.setattr(
-        activities.steps,
+        activities.pipeline,
         "generate_from_context",
         mock_generate,
     )
@@ -276,7 +276,7 @@ async def test_critique_from_context_activity(
     mock_critique = AsyncMock(return_value=expected_report)
 
     monkeypatch.setattr(
-        activities.steps,
+        activities.pipeline,
         "critique_from_context",
         mock_critique,
     )

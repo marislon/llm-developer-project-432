@@ -1,24 +1,30 @@
-"""Фоновый вариант: job в RabbitMQ → Celery-воркер (шаги 2-3 практики)."""
+"""Асинхронная генерация карточки через Temporal."""
+
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import JSONResponse
 
+from app.core.config import settings
 from app.repositories import jobs as jobs_repo
-from app.schemas import JobIn
-from app.workers.celery_app import celery_app
+from app.schemas.jobs import JobIn
+from app.temporal.client import get_temporal_client
 
 router = APIRouter(tags=["jobs"])
 
 
 @router.post("/jobs", status_code=202)
-def create_job(
+async def create_job(
     body: JobIn,
-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+    ),
 ):
     try:
         job_id, created = jobs_repo.create_job_with_connection(
             {"supplier_text": body.supplier_text},
             idempotency_key,
         )
+
     except ValueError as exc:
         raise HTTPException(
             status_code=409,
@@ -26,13 +32,18 @@ def create_job(
         ) from exc
 
     if created:
-        celery_app.send_task(
-            "app.workers.tasks.generate_card",
-            kwargs={
-                "job_id": job_id,
-                "supplier_text": body.supplier_text,
-            },
-            queue="card.generate",
+        client = await get_temporal_client()
+
+        await client.start_workflow(
+            "CardWorkflow",
+            args=[
+                body.supplier_text,
+                3,
+                job_id,
+                settings.confidence_threshold,
+            ],
+            id=job_id,
+            task_queue=settings.temporal_task_queue,
         )
 
     return JSONResponse(

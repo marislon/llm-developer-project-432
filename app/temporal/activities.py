@@ -14,7 +14,7 @@ from app.core.db import connection
 from app.guardrails.pii import mask_pii
 from app.repositories import jobs as jobs_repo
 from app.schemas import CardDraft, SourceReference, SupplierFacts
-from app.services import retrieval, steps, validation
+from app.services import pipeline, retrieval, validation
 from app.services.documents import process_document
 from app.services.indexing import index_document
 from app.services.output_guard import check_card
@@ -22,7 +22,7 @@ from app.services.output_guard import check_card
 
 @activity.defn
 async def extract_activity(supplier_text: str) -> str:
-    facts = await steps.extract(supplier_text)
+    facts = await pipeline.extract(supplier_text)
     return facts.model_dump_json()
 
 
@@ -30,7 +30,7 @@ async def extract_activity(supplier_text: str) -> str:
 async def generate_activity(facts_json: str, feedback_json: str | None = None) -> str:
     facts = SupplierFacts.model_validate_json(facts_json)
     feedback = json.loads(feedback_json) if feedback_json else None
-    draft = await steps.generate(facts, feedback)
+    draft = await pipeline.generate(facts, feedback)
     return draft.model_dump_json()
 
 
@@ -38,7 +38,7 @@ async def generate_activity(facts_json: str, feedback_json: str | None = None) -
 async def critique_activity(facts_json: str, draft_json: str) -> str:
     facts = SupplierFacts.model_validate_json(facts_json)
     draft = CardDraft.model_validate_json(draft_json)
-    report = await steps.critique(facts, draft)
+    report = await pipeline.critique(facts, draft)
     return report.model_dump_json()
 
 @activity.defn
@@ -112,7 +112,7 @@ async def generate_from_context_activity(
 
     if product_hint:
         product_hint, _ = mask_pii(product_hint)
-    draft = await steps.generate_from_context(
+    draft = await pipeline.generate_from_context(
         context=context,
         product_hint=product_hint,
         feedback=feedback,
@@ -153,7 +153,7 @@ async def critique_from_context_activity(
 
     if product_hint:
         product_hint, _ = mask_pii(product_hint)
-    report = await steps.critique_from_context(
+    report = await pipeline.critique_from_context(
         context=context,
         draft=draft,
         product_hint=product_hint,

@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.schemas import SupplierFacts
-from app.services import steps
+from app.services import pipeline
 
 
 @pytest.mark.anyio
@@ -20,11 +20,11 @@ async def test_healing_retries(monkeypatch):
         side_effect=[invalid_response, corrected_response]
     )
 
-    monkeypatch.setattr("app.services.steps.run_agent", mock_run_agent)
+    monkeypatch.setattr("app.services.pipeline.run_agent", mock_run_agent)
 
     facts = SupplierFacts(product_name="Футболка")
 
-    result = await steps.generate(facts)
+    result = await pipeline.generate(facts)
 
     assert result.confidence == 0.8
     assert result.description == "Хлопковая футболка"
@@ -47,14 +47,14 @@ async def test_healing_retries_exhausted(monkeypatch):
     mock_run_agent = AsyncMock(return_value=invalid_response)
 
     monkeypatch.setattr(
-        "app.services.steps.run_agent",
+        "app.services.pipeline.run_agent",
         mock_run_agent,
     )
 
     facts = SupplierFacts(product_name="Футболка")
 
     with pytest.raises(ValueError):
-        await steps.generate(facts)
+        await pipeline.generate(facts)
 
     assert mock_run_agent.await_count == 3
 
@@ -73,13 +73,13 @@ async def test_healing_invalid_json(monkeypatch):
     )
 
     monkeypatch.setattr(
-        "app.services.steps.run_agent",
+        "app.services.pipeline.run_agent",
         mock_run_agent,
     )
 
     facts = SupplierFacts(product_name="Футболка")
 
-    result = await steps.generate(facts)
+    result = await pipeline.generate(facts)
 
     assert result.confidence == 0.8
     assert mock_run_agent.await_count == 2
@@ -95,7 +95,7 @@ async def test_healing_empty_response(monkeypatch):
     mock_run_agent = AsyncMock(return_value="")
 
     monkeypatch.setattr(
-        "app.services.steps.run_agent",
+        "app.services.pipeline.run_agent",
         mock_run_agent,
     )
 
@@ -105,7 +105,7 @@ async def test_healing_empty_response(monkeypatch):
         ValueError,
         match="В ответе LLM не найден JSON-объект",
     ):
-        await steps.generate(facts)
+        await pipeline.generate(facts)
 
     assert mock_run_agent.await_count == 3
 
@@ -126,13 +126,13 @@ async def test_healing_preserves_valid_description(monkeypatch):
     )
 
     monkeypatch.setattr(
-        "app.services.steps.run_agent",
+        "app.services.pipeline.run_agent",
         mock_run_agent,
     )
 
     facts = SupplierFacts(product_name="Футболка")
 
-    result = await steps.generate(facts)
+    result = await pipeline.generate(facts)
 
     assert result.title == "Хлопковая футболка"
     assert result.description == original_description

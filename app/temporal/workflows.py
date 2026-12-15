@@ -22,96 +22,121 @@ with workflow.unsafe.imports_passed_through():
 
 @workflow.defn
 class CardWorkflow:
-    @workflow.run
-    async def run(
-            self,
-            supplier_text: str,
-            max_attempts: int = 3,
-            job_id: str | None = None,
-            confidence_threshold: float = 0.7,
-    ) -> str:
+    def __init__(self) -> None:
+        self._status = "pending"
+        self._human_decision: str | None = None
+
+    @workflow.query
+    def get_status(self) -> str:
+        return self._status
+
+    @workflow.signal
+    async def approve(self) -> None:
+        if (
+            self._status == "waiting_for_human"
+            and self._human_decision is None
+        ):
+            self._human_decision = "approve"
+
+    @workflow.signal
+    async def reject(self) -> None:
+        if (
+            self._status == "waiting_for_human"
+            and self._human_decision is None
+        ):
+            self._human_decision = "reject"
+
+    async def _set_status(
+        self,
+        job_id: str | None,
+        status: str,
+        result_json: str | None = None,
+        error: str | None = None,
+        attempts: int | None = None,
+    ) -> None:
+        self._status = status
+
         if job_id is not None:
             await workflow.execute_activity(
                 update_job_status_activity,
-                args=[job_id, "extracting"],
+                args=[
+                    job_id,
+                    status,
+                    result_json,
+                    error,
+                    attempts,
+                ],
                 start_to_close_timeout=timedelta(seconds=30),
                 retry_policy=RetryPolicy(maximum_attempts=3),
             )
-        try:
-            facts_json = await workflow.execute_activity(
-                extract_activity,
-                supplier_text,
-                start_to_close_timeout=timedelta(seconds=180),
-                retry_policy=RetryPolicy(maximum_attempts=3),
-            )
-        except ActivityError:
-            if job_id is not None:
-                await workflow.execute_activity(
-                    update_job_status_activity,
-                    args=[job_id, "failed"],
-                    start_to_close_timeout=timedelta(seconds=30),
-                    retry_policy=RetryPolicy(maximum_attempts=3),
-                )
+
+    @workflow.run
+    async def run(
+        self,
+        supplier_text: str,
+        max_attempts: int = 3,
+        job_id: str | None = None,
+        confidence_threshold: float = 0.7,
+    ) -> str:
+        if not 1 <= max_attempts <= 3:
             raise ApplicationError(
-                "Не удалось извлечь факты из текста поставщика",
+                "max_attempts должен быть от 1 до 3",
                 non_retryable=True,
             )
 
         feedback_json = None
 
-        for attempt in range(max_attempts):
-            if job_id is not None:
-                await workflow.execute_activity(
-                    update_job_status_activity,
-                    args=[job_id, "generating"],
-                    start_to_close_timeout=timedelta(seconds=30),
+        for attempt in range(1, max_attempts + 1):
+            try:
+                await self._set_status(
+                    job_id,
+                    "extracting",
+                    attempts=attempt,
+                )
+
+                facts_json = await workflow.execute_activity(
+                    extract_activity,
+                    supplier_text,
+                    start_to_close_timeout=timedelta(seconds=180),
                     retry_policy=RetryPolicy(maximum_attempts=3),
                 )
 
-            try:
+                await self._set_status(
+                    job_id,
+                    "generating",
+                    attempts=attempt,
+                )
+
                 draft_json = await workflow.execute_activity(
                     generate_activity,
                     args=[facts_json, feedback_json],
                     start_to_close_timeout=timedelta(seconds=180),
                     retry_policy=RetryPolicy(maximum_attempts=3),
                 )
-            except ActivityError as exc:
-                if job_id is not None:
-                    await workflow.execute_activity(
-                        update_job_status_activity,
-                        args=[job_id, "failed"],
-                        start_to_close_timeout=timedelta(seconds=30),
-                        retry_policy=RetryPolicy(maximum_attempts=3),
-                    )
-                raise ApplicationError(
-                    "Не удалось сгенерировать карточку товара",
-                    non_retryable=True,
-                ) from exc
-            if job_id is not None:
-                await workflow.execute_activity(
-                    update_job_status_activity,
-                    args=[job_id, "critiquing"],
-                    start_to_close_timeout=timedelta(seconds=30),
-                    retry_policy=RetryPolicy(maximum_attempts=3),
+
+                await self._set_status(
+                    job_id,
+                    "critiquing",
+                    attempts=attempt,
                 )
 
-            try:
                 report_json = await workflow.execute_activity(
                     critique_activity,
                     args=[facts_json, draft_json],
                     start_to_close_timeout=timedelta(seconds=180),
                     retry_policy=RetryPolicy(maximum_attempts=3),
                 )
+
             except ActivityError as exc:
-                if job_id is not None:
-                    await workflow.execute_activity(
-                        update_job_status_activity,
-                        args=[job_id, "failed"],
-                        start_to_close_timeout=timedelta(seconds=30),
-                        retry_policy=RetryPolicy(maximum_attempts=3),
-                    )
+                await self._set_status(
+                    job_id,
+                    "failed",
+                    error="Ошибка выполнения этапа генерации",
+                    attempts=attempt,
+                )
+
                 raise ApplicationError(
-                    "Не удалось проверить карточку товара",
+                    "Не удалось выполнить генерацию карточки",
                     non_retryable=True,
                 ) from exc
 
@@ -120,23 +145,59 @@ class CardWorkflow:
             if report["verdict"] == "approve":
                 draft = json.loads(draft_json)
 
-                status = (
-                    "waiting_for_human"
-                    if draft["confidence"] < confidence_threshold
-                    else "approved"
-                )
-                if job_id is not None:
-                    await workflow.execute_activity(
-                        update_job_status_activity,
-                        args=[job_id, status, draft_json],
-                        start_to_close_timeout=timedelta(seconds=30),
-                        retry_policy=RetryPolicy(maximum_attempts=3),
+                if draft["confidence"] < confidence_threshold:
+                    await self._set_status(
+                        job_id,
+                        "waiting_for_human",
+                        result_json=draft_json,
+                        attempts=attempt,
                     )
+
+                    await workflow.wait_condition(
+                        lambda: self._human_decision is not None
+                    )
+
+                    status = (
+                        "approved"
+                        if self._human_decision == "approve"
+                        else "rejected"
+                    )
+
+                else:
+                    status = "approved"
+
+                await self._set_status(
+                    job_id,
+                    status,
+                    result_json=draft_json,
+                    error="",
+                    attempts=attempt,
+                )
+
                 return draft_json
 
             feedback_json = json.dumps(
-                report["issues"], ensure_ascii=False
+                report["issues"],
+                ensure_ascii=False,
             )
+
+            if attempt < max_attempts:
+                await self._set_status(
+                    job_id,
+                    "regenerating",
+                    error="; ".join(report["issues"]),
+                    attempts=attempt,
+                )
+
+        await self._set_status(
+            job_id,
+            "rejected",
+            result_json=draft_json,
+            error="; ".join(report["issues"]),
+            attempts=max_attempts,
+        )
+
+        return draft_json
 
 @workflow.defn
 class DocumentWorkflow:

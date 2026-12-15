@@ -35,7 +35,11 @@ async def test_extract_failure_updates_job_status():
     assert execute.call_args.kwargs["args"] == [
         "test-job",
         "failed",
+        None,
+        "Ошибка выполнения этапа генерации",
+        1,
     ]
+    assert workflow.get_status() == "failed"
 
 @pytest.mark.anyio
 async def test_generate_failure_updates_job_status():
@@ -70,7 +74,11 @@ async def test_generate_failure_updates_job_status():
     assert execute.call_args.kwargs["args"] == [
         "test-job",
         "failed",
+        None,
+        "Ошибка выполнения этапа генерации",
+        1,
     ]
+    assert workflow.get_status() == "failed"
 
 @pytest.mark.anyio
 async def test_critique_failure_updates_job_status():
@@ -107,7 +115,12 @@ async def test_critique_failure_updates_job_status():
     assert execute.call_args.kwargs["args"] == [
         "test-job",
         "failed",
+        None,
+        "Ошибка выполнения этапа генерации",
+        1,
     ]
+    assert workflow.get_status() == "failed"
+
 def test_confidence_threshold():
     threshold = 0.7
 
@@ -127,23 +140,42 @@ def test_confidence_threshold():
     ) == "approved"
 
 @pytest.mark.anyio
-async def test_low_confidence_waits_for_human():
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_low_confidence_waits_for_human(decision):
     workflow = CardWorkflow()
 
     draft_json = '{"title": "Товар", "confidence": 0.6}'
 
-    with patch(
-        "app.temporal.workflows.workflow.execute_activity",
-        new_callable=AsyncMock,
-    ) as execute:
+    async def simulate_human_decision(condition):
+        assert workflow.get_status() == "waiting_for_human"
+        assert not condition()
+
+        if decision == "approve":
+            await workflow.approve()
+        else:
+            await workflow.reject()
+
+        assert condition()
+
+    with (
+        patch(
+            "app.temporal.workflows.workflow.execute_activity",
+            new_callable=AsyncMock,
+        ) as execute,
+        patch(
+            "app.temporal.workflows.workflow.wait_condition",
+            side_effect=simulate_human_decision,
+        ) as wait,
+    ):
         execute.side_effect = [
-            None,                       # extracting
-            '{"product_name": "Товар"}', # extract_activity
-            None,                       # generating
-            draft_json,                 # generate_activity
-            None,                       # critiquing
-            '{"verdict": "approve"}',   # critique_activity
-            None,                       # Сохранение статуса
+            None,
+            '{"product_name": "Товар"}',
+            None,
+            draft_json,
+            None,
+            '{"verdict": "approve"}',
+            None,
+            None,
         ]
 
         result = await workflow.run(
@@ -152,13 +184,23 @@ async def test_low_confidence_waits_for_human():
             confidence_threshold=0.7,
         )
 
+    expected_status = (
+        "approved" if decision == "approve" else "rejected"
+    )
+
     assert result == draft_json
-    assert execute.call_count == 7
+    assert execute.call_count == 8
+    wait.assert_awaited_once()
+
     assert execute.call_args.kwargs["args"] == [
         "test-job",
-        "waiting_for_human",
+        expected_status,
         draft_json,
+        "",
+        1,
     ]
+
+    assert workflow.get_status() == expected_status
 
 @pytest.mark.anyio
 async def test_high_confidence_is_approved():
@@ -192,4 +234,36 @@ async def test_high_confidence_is_approved():
         "test-job",
         "approved",
         draft_json,
+        "",
+        1,
     ]
+    assert workflow.get_status() == "approved"
+
+@pytest.mark.anyio
+async def test_workflow_rejects_after_max_attempts():
+    workflow = CardWorkflow()
+
+    facts_json = '{"product_name": "Товар"}'
+    draft_json = '{"title": "Товар", "confidence": 0.8}'
+    report_json = (
+        '{"verdict": "regenerate", "issues": ["Ошибка"]}'
+    )
+
+    with patch(
+        "app.temporal.workflows.workflow.execute_activity",
+        new_callable=AsyncMock,
+    ) as execute:
+        execute.side_effect = [
+            facts_json,
+            draft_json,
+            report_json,
+        ] * 3
+
+        result = await workflow.run(
+            "текст поставщика",
+            max_attempts=3,
+        )
+
+    assert result == draft_json
+    assert execute.call_count == 9
+    assert workflow.get_status() == "rejected"

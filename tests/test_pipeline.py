@@ -6,7 +6,7 @@ import pytest
 
 from app.llm import client as llm_client
 from app.schemas import CardDraft, CritiqueReport, SupplierFacts
-from app.services import pipeline, steps
+from app.services import pipeline
 
 
 def _facts() -> SupplierFacts:
@@ -41,7 +41,7 @@ def fake_llm(monkeypatch):
             raise result
         return result
 
-    monkeypatch.setattr(steps, "run_agent", fake_run)
+    monkeypatch.setattr(pipeline, "run_agent", fake_run)
     return {
         "scenario": scenario,
         "calls": calls,
@@ -51,15 +51,16 @@ def fake_llm(monkeypatch):
 
 def test_extract_parses_json_with_markdown_fencing(fake_llm):
     fake_llm["scenario"].append("```json\n" + _facts().model_dump_json() + "\n```")
-    facts = asyncio.run(steps.extract("текст поставщика"))
+    facts = asyncio.run(pipeline.extract("текст поставщика"))
     assert facts.product_name.startswith("Блендер")
     assert facts.characteristics["Мощность"] == "800 Вт"
 
 
 def test_pipeline_approves_on_first_critique(fake_llm):
     fake_llm["scenario"] += [_facts(), _draft().model_dump_json(), CritiqueReport(verdict="approve")]
-    draft, attempts, verdict = asyncio.run(pipeline.run_pipeline("текст"))
+    draft, attempts, verdict, status = asyncio.run(pipeline.run_pipeline("текст"))
     assert verdict == "approved"
+    assert status == "done"
     assert attempts == 1
     assert draft.title.startswith("МиксерПро")
 
@@ -67,12 +68,29 @@ def test_pipeline_approves_on_first_critique(fake_llm):
 def test_pipeline_regenerates_until_max_attempts(fake_llm):
     fake_llm["scenario"] += [
         _facts(),
-        _draft().model_dump_json(), CritiqueReport(verdict="regenerate", issues=["заголовок длинный"]),
-        _draft().model_dump_json(), CritiqueReport(verdict="regenerate", issues=["много воды"]),
-        _draft().model_dump_json(), CritiqueReport(verdict="regenerate", issues=["всё ещё вода"]),
+        _draft().model_dump_json(),
+        CritiqueReport(
+            verdict="regenerate",
+            issues=["заголовок длинный"],
+        ),
+        _facts(),
+        _draft().model_dump_json(),
+        CritiqueReport(
+            verdict="regenerate",
+            issues=["много воды"],
+        ),
+        _facts(),
+        _draft().model_dump_json(),
+        CritiqueReport(
+            verdict="regenerate",
+            issues=["всё ещё вода"],
+        ),
     ]
-    draft, attempts, verdict = asyncio.run(pipeline.run_pipeline("текст", max_attempts=3))
+
+    draft, attempts, verdict, status = asyncio.run(pipeline.run_pipeline("текст", max_attempts=3))
     assert verdict == "rejected"
+    assert status == "rejected"
+    assert fake_llm["calls"]["n"] == 9
     assert attempts == 3
     assert draft is not None
 
@@ -168,7 +186,7 @@ def test_pipeline_sparse_supplier_data(fake_llm):
         CritiqueReport(verdict="approve"),
     ]
 
-    result, attempts, verdict = asyncio.run(
+    result, attempts, verdict, status = asyncio.run(
         pipeline.run_pipeline("Блендер")
     )
 
@@ -176,16 +194,17 @@ def test_pipeline_sparse_supplier_data(fake_llm):
     assert result.confidence < 0.7
     assert attempts == 1
     assert verdict == "approved"
+    assert status == "done"
 
 def test_pipeline_two_model_policy(fake_llm, monkeypatch):
     monkeypatch.setattr(
-        steps.extractor_agent, "model", "test-cheap-model"
+        pipeline.extractor_agent, "model", "test-cheap-model"
     )
     monkeypatch.setattr(
-        steps.generator_agent, "model", "test-main-model"
+        pipeline.generator_agent, "model", "test-main-model"
     )
     monkeypatch.setattr(
-        steps.critic_agent, "model", "test-cheap-model"
+        pipeline.critic_agent, "model", "test-cheap-model"
     )
 
     fake_llm["scenario"] += [
@@ -194,11 +213,12 @@ def test_pipeline_two_model_policy(fake_llm, monkeypatch):
         CritiqueReport(verdict="approve"),
     ]
 
-    draft, attempts, verdict = asyncio.run(
+    draft, attempts, verdict, status = asyncio.run(
         pipeline.run_pipeline("текст поставщика")
     )
 
     assert verdict == "approved"
+    assert status == "done"
     assert attempts == 1
     assert draft is not None
 
@@ -210,10 +230,10 @@ def test_pipeline_two_model_policy(fake_llm, monkeypatch):
 
 def test_healing_uses_cheap_model(fake_llm, monkeypatch):
     monkeypatch.setattr(
-        steps.generator_agent, "model", "test-main-model"
+        pipeline.generator_agent, "model", "test-main-model"
     )
     monkeypatch.setattr(
-        steps.settings, "llm_cheap_model", "test-cheap-model"
+        pipeline.settings, "llm_cheap_model", "test-cheap-model"
     )
 
     fake_llm["scenario"] += [
@@ -221,7 +241,7 @@ def test_healing_uses_cheap_model(fake_llm, monkeypatch):
         _draft().model_dump_json(),
     ]
 
-    draft = asyncio.run(steps.generate(_facts()))
+    draft = asyncio.run(pipeline.generate(_facts()))
 
     assert draft == _draft()
     assert fake_llm["calls"]["n"] == 2
@@ -231,15 +251,15 @@ def test_healing_uses_cheap_model(fake_llm, monkeypatch):
         "test-cheap-model",
     ]
 
-    assert steps.generator_agent.model == "test-main-model"
+    assert pipeline.generator_agent.model == "test-main-model"
 
 
 def test_field_repair_uses_cheap_model(fake_llm, monkeypatch):
     monkeypatch.setattr(
-        steps.generator_agent, "model", "test-main-model"
+        pipeline.generator_agent, "model", "test-main-model"
     )
     monkeypatch.setattr(
-        steps.settings, "llm_cheap_model", "test-cheap-model"
+        pipeline.settings, "llm_cheap_model", "test-cheap-model"
     )
 
     invalid_draft = _draft().model_dump()
@@ -250,7 +270,7 @@ def test_field_repair_uses_cheap_model(fake_llm, monkeypatch):
         '{"confidence": 0.8}',
     ]
 
-    draft = asyncio.run(steps.generate(_facts()))
+    draft = asyncio.run(pipeline.generate(_facts()))
 
     assert draft == _draft()
     assert fake_llm["calls"]["n"] == 2
@@ -260,4 +280,4 @@ def test_field_repair_uses_cheap_model(fake_llm, monkeypatch):
         "test-cheap-model",
     ]
 
-    assert steps.generator_agent.model == "test-main-model"
+    assert pipeline.generator_agent.model == "test-main-model"

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.services.steps import _ensure_json
+from app.services.pipeline import _ensure_json
 
 
 def test_clean_json():

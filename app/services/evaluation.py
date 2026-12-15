@@ -12,8 +12,7 @@ from app.services.metrics import (
     characteristics_accuracy,
     citation_accuracy,
 )
-from app.services.pipeline import run_rag_pipeline_with_context
-from app.services.steps import judge_from_context
+from app.services.pipeline import judge_from_context, run_rag_pipeline_with_context
 
 GOLDEN_CARDS_PATH = Path("data/golden_cards.json")
 

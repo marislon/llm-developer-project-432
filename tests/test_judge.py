@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from app.agents.prompts import judge_agent
 from app.schemas import CardDraft, JudgeReport
-from app.services.steps import judge_from_context
+from app.services.pipeline import judge_from_context
 
 
 @pytest.mark.anyio
@@ -39,7 +39,7 @@ async def test_judge_from_context():
     )
 
     with patch(
-        "app.services.steps.run_agent",
+        "app.services.pipeline.run_agent",
         new_callable=AsyncMock,
         return_value=expected,
     ) as mock_run_agent:
@@ -84,7 +84,7 @@ async def test_judge_from_context_json_response():
     )
 
     with patch(
-        "app.services.steps.run_agent",
+        "app.services.pipeline.run_agent",
         new_callable=AsyncMock,
         return_value=expected.model_dump_json(),
     ):

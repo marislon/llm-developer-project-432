@@ -8,7 +8,7 @@
 
 ## Стек и архитектура
 
-Python 3.12 (проверено на 3.12.10), FastAPI, Pydantic, OpenAI Agents SDK, PostgreSQL 16, pgvector, psycopg, Sentence Transformers, Temporal, Docker Compose, structlog, pytest. RabbitMQ и Celery сохранены для раннего варианта фоновой обработки текста.
+Python 3.12 (проверено на 3.12.10), FastAPI, Pydantic, OpenAI Agents SDK, PostgreSQL 16, pgvector, psycopg, Sentence Transformers, Temporal, Docker Compose, structlog, pytest.
 
 ```mermaid
 flowchart TD
@@ -28,7 +28,7 @@ flowchart TD
     M -->|Одобрение или ручная проверка| N[Результат задания]
 ```
 
-Основной сценарий сдачи — обработка документов через Temporal. Синхронный `/cards` и Celery `/jobs` принимают исходный текст, а не идентификаторы документов.
+Основной сценарий сдачи — обработка документов через Temporal. Синхронный эндпоинт /cards и асинхронный эндпоинт /jobs принимают исходный текст поставщика, а не идентификаторы документов. Асинхронная обработка выполняется через Temporal.
 
 ## Быстрый запуск (Windows PowerShell)
 
@@ -65,7 +65,6 @@ Copy-Item .env.example .env
 | `LLM_TIMEOUT_S`, `LLM_MAX_RETRIES` | Тайм-аут и максимум попыток вызова |
 | `CONFIDENCE_THRESHOLD` | Порог уверенности |
 | `PG_PORT`, `DATABASE_URL` | Порт Docker и строка подключения PostgreSQL |
-| `RABBITMQ_URL` | Подключение RabbitMQ |
 | `TEMPORAL_HOST`, `TEMPORAL_TASK_QUEUE` | Адрес и очередь Temporal |
 | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSION`, `EMBEDDING_DEVICE`, `EMBEDDING_BATCH_SIZE` | Настройки эмбеддингов |
 | `SEARCH_SIMILARITY_THRESHOLD` | Порог поиска |
@@ -80,7 +79,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Дождитесь состояния healthy у PostgreSQL, RabbitMQ и Temporal. Затем:
+Дождитесь состояния healthy у PostgreSQL и Temporal. Затем:
 
 ```powershell
 uv run python -m scripts.migrate
