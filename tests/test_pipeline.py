@@ -6,7 +6,7 @@ import pytest
 
 from app.llm import client as llm_client
 from app.schemas import CardDraft, CritiqueReport, SupplierFacts
-from app.services import pipeline
+from app.services import pipeline, structured
 
 
 def _facts() -> SupplierFacts:
@@ -194,7 +194,7 @@ def test_pipeline_sparse_supplier_data(fake_llm):
     assert result.confidence < 0.7
     assert attempts == 1
     assert verdict == "approved"
-    assert status == "done"
+    assert status == "needs_review"
 
 def test_pipeline_two_model_policy(fake_llm, monkeypatch):
     monkeypatch.setattr(
@@ -233,7 +233,7 @@ def test_healing_uses_cheap_model(fake_llm, monkeypatch):
         pipeline.generator_agent, "model", "test-main-model"
     )
     monkeypatch.setattr(
-        pipeline.settings, "llm_cheap_model", "test-cheap-model"
+        structured.settings, "llm_cheap_model", "test-cheap-model"
     )
 
     fake_llm["scenario"] += [
@@ -259,7 +259,7 @@ def test_field_repair_uses_cheap_model(fake_llm, monkeypatch):
         pipeline.generator_agent, "model", "test-main-model"
     )
     monkeypatch.setattr(
-        pipeline.settings, "llm_cheap_model", "test-cheap-model"
+        structured.settings, "llm_cheap_model", "test-cheap-model"
     )
 
     invalid_draft = _draft().model_dump()

@@ -1,20 +1,16 @@
 """Управление пайплайном генерации карточки товара."""
 
 import asyncio
-import json
 
 import psycopg
-from pydantic import ValidationError
 
 from app.agents.prompts import (
     critic_agent,
     critic_prompt,
     extractor_agent,
     extractor_prompt,
-    field_repair_prompt,
     generator_agent,
     generator_prompt,
-    healing_prompt,
     judge_agent,
     judge_prompt,
     rag_critic_agent,
@@ -22,16 +18,18 @@ from app.agents.prompts import (
     rag_generator_agent,
     rag_generator_prompt,
 )
-from app.core.config import settings
 from app.core.logging import get_logger
 from app.guardrails.pii import mask_pii
 from app.llm.client import run_agent
 from app.schemas import CardDraft, CritiqueReport, JudgeReport, SupplierFacts
+from app.services.json_utils import ensure_json as _ensure_json
 from app.services.output_guard import check_card
 from app.services.retrieval import retrieve_context_async
+from app.services.structured import (
+    confidence_gate,
+    generate_with_healing,
+)
 from app.services.validation import (
-    get_invalid_fields,
-    preserve_valid_fields,
     remove_duplicate_missing_fields,
     validate_sources,
 )
@@ -74,91 +72,16 @@ async def generate(
 
 
 async def _generate_with_healing(
-        agent,
-        original_prompt: str,
+    agent,
+    original_prompt: str,
 ) -> CardDraft:
-    """Генерация карточки с исправлением ошибок валидации."""
+    """Генерация карточки через модуль структурированных ответов."""
 
-    out = await run_agent(
+    return await generate_with_healing(
         agent,
         original_prompt,
+        runner=run_agent,
     )
-
-    invalid_response = str(out)
-    max_healing_attempts = 2
-    original_data = None
-    invalid_fields = set()
-    field_repair_attempted = False
-    field_repair_pending = False
-    for attempt in range(max_healing_attempts + 1):
-        try:
-            current_data = json.loads(_ensure_json(invalid_response))
-            if field_repair_pending:
-                field_name = next(iter(invalid_fields))
-
-                if (
-                    not isinstance(current_data, dict)
-                    or set(current_data) != {field_name}
-                ):
-                    raise ValueError(
-                        f"Ожидался JSON только с полем {field_name}"
-                    )
-
-                current_data = {
-                    **original_data,
-                    field_name: current_data[field_name],
-                }
-                field_repair_pending = False
-            if original_data is not None:
-                current_data = preserve_valid_fields(
-                    original=original_data,
-                    corrected=current_data,
-                    invalid_fields=invalid_fields,
-                )
-
-            return CardDraft.model_validate(current_data)
-
-        except (ValidationError, ValueError) as exc:
-            log.warning(
-                "card_validation_failed",
-                attempt=attempt + 1,
-                error_type=type(exc).__name__,
-            )
-            if isinstance(exc, ValidationError) and original_data is None:
-                original_data = json.loads(_ensure_json(invalid_response))
-                invalid_fields = get_invalid_fields(exc)
-            if attempt == max_healing_attempts:
-                raise
-
-            if (
-                original_data is not None
-                and len(invalid_fields) == 1
-                and not field_repair_attempted
-            ):
-                field_name = next(iter(invalid_fields))
-
-                repair_request = field_repair_prompt(
-                    draft=original_data,
-                    field_name=field_name,
-                    validation_error=str(exc),
-                    original_prompt=original_prompt,
-                )
-                field_repair_attempted = True
-                field_repair_pending = True
-            else:
-                repair_request = healing_prompt(
-                    original_prompt=original_prompt,
-                    invalid_response=invalid_response,
-                    validation_error=str(exc),
-                )
-
-            repair_agent = agent.clone(
-                model=settings.llm_cheap_model,
-            )
-
-            invalid_response = str(
-                await run_agent(repair_agent, repair_request)
-            )
 
 async def generate_from_context(
     context: str,
@@ -253,19 +176,6 @@ async def judge_from_context(
         _ensure_json(out)
     )
 
-def _ensure_json(text) -> str:
-    """Извлечь JSON-объект из ответа LLM."""
-    s = str(text).strip()
-
-    start = s.find("{")
-    if start == -1:
-        raise ValueError("В ответе LLM не найден JSON-объект")
-
-    decoder = json.JSONDecoder()
-    obj, _end = decoder.raw_decode(s[start:])
-
-    return json.dumps(obj, ensure_ascii=False)
-
 async def run_pipeline(supplier_text: str, max_attempts: int = 3):
     """Полный цикл: extract → generate → critique → итог."""
 
@@ -280,8 +190,15 @@ async def run_pipeline(supplier_text: str, max_attempts: int = 3):
         report = await critique(facts, draft)
 
         if report.verdict == "approve":
-            log.info("pipeline_approved", attempts=attempt)
-            return draft, attempt, "approved", "done"
+            status = confidence_gate(draft)
+
+            log.info(
+                "pipeline_approved",
+                attempts=attempt,
+                status=status,
+            )
+
+            return draft, attempt, "approved", status
 
         feedback = report.issues
 

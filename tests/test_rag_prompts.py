@@ -24,7 +24,7 @@ def test_rag_generator_prompt():
     assert context in prompt
     assert product_hint in prompt
     assert feedback[0] in prompt
-    assert '"fragment_id"' in prompt
+    assert '"chunk_id"' in prompt
     assert '"sources"' in prompt
     assert '"missing_fields"' in prompt
     assert '"confidence"' in prompt
@@ -64,4 +64,4 @@ def test_rag_critic_prompt():
     assert '"verdict"' in prompt
     assert '"issues"' in prompt
     assert '"sources"' in prompt
-    assert '"fragment_id"' in prompt
+    assert '"chunk_id"' in prompt

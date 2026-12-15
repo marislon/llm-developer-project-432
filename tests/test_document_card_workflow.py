@@ -154,7 +154,7 @@ async def mock_validate_sources_activity(
         return ["Отсутствуют ссылки на источники"]
 
     for source in sources:
-        fragment_id = source.get("fragment_id")
+        fragment_id = source.get("chunk_id") or source.get("fragment_id")
 
         if fragment_id not in context_fragment_ids:
             errors.append(
