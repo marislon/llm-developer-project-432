@@ -11,6 +11,7 @@ help:
 	@echo "make setup           - Install project dependencies"
 setup:
 	uv sync --locked
+	uv run --locked python -m app.core.migrate
 infra:
 	docker compose up -d
 

@@ -1,3 +1,6 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import psycopg
 from psycopg_pool import ConnectionPool
 
@@ -13,8 +16,10 @@ _db_pool = ConnectionPool(
 def pool() -> ConnectionPool:
     return _db_pool
 
-def connection():
-    return pool().connection()
+@contextmanager
+def connection() -> Iterator[psycopg.Connection]:
+    with pool().connection() as conn:
+        yield conn
 
 _schema = """
 CREATE TABLE IF NOT EXISTS jobs (

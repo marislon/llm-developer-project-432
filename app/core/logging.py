@@ -41,5 +41,5 @@ def setup_logging() -> None:
     )
 
 
-def get_logger(*args, **kwargs):
-    return structlog.get_logger(*args, **kwargs)
+def get_logger(name: str = "", **kwargs):
+    return structlog.get_logger(name, **kwargs)
