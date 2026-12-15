@@ -105,6 +105,7 @@ def test_run_agent_retries_on_429(monkeypatch):
         name = "test"
         model = "qwen2.5:3b"
 
+    monkeypatch.setattr(llm_client.settings, "llm_min_request_interval_s", 0.0)
     monkeypatch.setattr(llm_client, "setup_llm", lambda: None)
     monkeypatch.setattr(llm_client, "Runner", FakeRunner)
     monkeypatch.setattr(llm_client.asyncio, "sleep", fake_sleep)
