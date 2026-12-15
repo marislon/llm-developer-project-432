@@ -1,4 +1,4 @@
-.PHONY: help infra api worker temporal temporal-worker evaluate
+.PHONY: help setup infra api worker temporal temporal-worker evaluate
 
 help:
 	@echo "make infra           - поднять postgres + rabbitmq (docker compose)"
@@ -8,6 +8,9 @@ help:
 	@echo "make temporal-worker - temporal-воркер (workflow + activities)"
 	@echo "make evaluate        - оценка качества на основном наборе"
 	@echo "make evaluate FULL=1 - оценка качества на полном наборе"
+	@echo "make setup           - Install project dependencies"
+setup:
+	uv sync --locked
 infra:
 	docker compose up -d
 
