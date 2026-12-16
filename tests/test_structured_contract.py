@@ -143,3 +143,38 @@ def test_confidence_gate(monkeypatch, confidence, expected):
     )
 
     assert confidence_gate(draft) == expected
+
+@pytest.mark.asyncio
+async def test_validate_or_retry_accepts_full_card_repair(
+    monkeypatch,
+):
+    runner = AsyncMock(
+        side_effect=[
+            json.dumps(
+                {
+                    "title": "А" * 61,
+                    "description": "Исходное описание",
+                    "characteristics": {"Мощность": "2200 Вт"},
+                    "confidence": 0.85,
+                }
+            ),
+            json.dumps(
+                {
+                    "title": "Чайник",
+                    "description": "Изменённое описание",
+                    "characteristics": {"Мощность": "1000 Вт"},
+                    "confidence": 0.50,
+                }
+            ),
+        ]
+    )
+
+    monkeypatch.setattr(structured, "run_agent", runner)
+
+    draft = await validate_or_retry("Создай карточку")
+
+    assert draft.title == "Чайник"
+    assert draft.description == "Исходное описание"
+    assert draft.characteristics == {"Мощность": "2200 Вт"}
+    assert draft.confidence == 0.85
+    assert runner.await_count == 2

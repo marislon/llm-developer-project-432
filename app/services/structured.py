@@ -53,9 +53,9 @@ async def generate_with_healing(
             if field_repair_pending:
                 field_name = next(iter(invalid_fields))
 
-                if set(current_data) != {field_name}:
+                if field_name not in current_data:
                     raise ValueError(
-                        f"Ожидался JSON только с полем {field_name}"
+                        f"В ответе отсутствует поле {field_name}"
                     )
 
                 current_data = {
