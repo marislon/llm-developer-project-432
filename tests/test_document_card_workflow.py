@@ -585,3 +585,115 @@ async def test_document_card_workflow_propagates_context(db_pool):
     saved_job = jobs_repo.get_job_by_id(job_id)
     assert saved_job is not None
     assert saved_job["status"] == "approved"
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_document_card_workflow_worker_restart(db_pool):
+    job_id, created = jobs_repo.create_job_with_connection(
+        payload={
+            "document_ids": ["document-1"],
+            "product_hint": "low_confidence",
+        },
+        idempotency_key=f"worker-restart-{uuid.uuid4().hex}",
+    )
+    assert created is True
+
+    generation_calls = 0
+
+    @activity.defn(name="generate_from_context_activity")
+    async def counted_generate_activity(
+        context: str,
+        product_hint: str | None = None,
+        feedback: list[str] | None = None,
+        attempt: int = 1,
+    ) -> dict:
+        nonlocal generation_calls
+        generation_calls += 1
+
+        return await mock_generate_from_context_activity(
+            context, product_hint, feedback, attempt
+        )
+
+    activities = [
+        mock_retrieve_context_activity,
+        counted_generate_activity,
+        mock_validate_sources_activity,
+        mock_critique_from_context_activity,
+        update_job_status_activity,
+    ]
+
+    task_queue = f"worker-restart-{uuid.uuid4().hex}"
+
+    async with await WorkflowEnvironment.start_local() as env:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            async with Worker(
+                env.client,
+                task_queue=task_queue,
+                workflows=[DocumentCardWorkflow],
+                activity_executor=executor,
+                activities=activities,
+                workflow_failure_exception_types=[ApplicationError],
+            ):
+                handle = await env.client.start_workflow(
+                    DocumentCardWorkflow.run,
+                    args=[
+                        ["document-1"],
+                        "low_confidence",
+                        job_id,
+                    ],
+                    id=f"worker-restart-{job_id}",
+                    task_queue=task_queue,
+                )
+
+                await wait_for_job_status(
+                    job_id, "waiting_for_human"
+                )
+
+                assert generation_calls == 1
+
+            # Первый воркер остановлен.
+            description = await handle.describe()
+            assert (
+                description.status
+                == WorkflowExecutionStatus.RUNNING
+            )
+
+            # Запускаем новый воркер.
+            async with Worker(
+                env.client,
+                task_queue=task_queue,
+                workflows=[DocumentCardWorkflow],
+                activity_executor=executor,
+                activities=activities,
+                workflow_failure_exception_types=[ApplicationError],
+            ):
+                await handle.signal(
+                    DocumentCardWorkflow.submit_human_decision,
+                    "approve",
+                )
+
+                await asyncio.wait_for(
+                    handle.result(), timeout=30.0
+                )
+
+            saved_job = jobs_repo.get_job_by_id(job_id)
+
+            assert saved_job is not None
+            assert saved_job["status"] == "approved"
+            assert saved_job["attempts"] == 1
+            assert saved_job["result"] is not None
+            assert generation_calls == 1
+
+            statuses = await get_status_history(
+                handle, env.client.data_converter
+            )
+
+            assert statuses == [
+                "retrieving",
+                "generating",
+                "validating_sources",
+                "critiquing",
+                "validating_sources",
+                "waiting_for_human",
+                "approved",
+            ]
