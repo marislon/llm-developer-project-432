@@ -342,11 +342,16 @@ def test_docx_text_and_table_preserved():
         ("BLD-1200", "МиксерПро 1200", "1200 Вт", "чёрный", "3 450 ₽"),
     ]
 
-    assert len(table_rows) == len(expected_rows)
+    assert len(table_rows) == 1
 
-    for block, expected in zip(table_rows, expected_rows):
+    table = table_rows[0]
+    actual_rows = table.text.splitlines()
+
+    assert len(actual_rows) == len(expected_rows)
+
+    for actual, expected in zip(actual_rows, expected_rows):
         for value in expected:
-            assert value in block.text
+            assert value in actual
 
 def test_get_indexed_document_by_filename():
     document_id = str(uuid4())
