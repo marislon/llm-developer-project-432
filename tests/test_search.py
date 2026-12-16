@@ -21,15 +21,15 @@ def search_document():
         conn.execute(
             """
             INSERT INTO documents (
-                id, filename, ext, size_bytes,
-                sha256, storage_path, status
+                id, filename, kind, size_bytes,
+                content_hash, storage_path, status
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 document_id,
                 "test_search.docx",
-                ".docx",
+                "docx",
                 100,
                 uuid.uuid4().hex,
                 "data/test_search.docx",
@@ -148,15 +148,15 @@ def test_hybrid_search_multiple_documents(search_data):
         conn.execute(
             """
             INSERT INTO documents (
-                id, filename, ext, size_bytes,
-                sha256, storage_path, status
+                id, filename, kind, size_bytes,
+                content_hash, storage_path, status
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 document_id,
                 "test_multiple.docx",
-                ".docx",
+                "docx",
                 100,
                 uuid.uuid4().hex,
                 "data/test_multiple.docx",

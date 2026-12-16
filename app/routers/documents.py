@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from psycopg.errors import UniqueViolation
+from starlette.concurrency import run_in_threadpool
 from temporalio.client import Client
 
 from app.core.config import settings
@@ -24,8 +25,7 @@ def validate_file_size(size: int) -> bool:
 UPLOAD_DIR = Path("data/uploads")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-@router.post("", status_code=202)
-async def upload_document(file: UploadFile = File(...)):
+def _store_document(file: UploadFile) -> dict:
     if not validate_extension(file.filename or ""):
         raise HTTPException(
             status_code=400,
@@ -92,6 +92,16 @@ async def upload_document(file: UploadFile = File(...)):
             "status": "existing",
         }
 
+    return {"document_id": document_id, "status": "new", "file_path": str(file_path)}
+
+
+@router.post("", status_code=202)
+async def upload_document(file: UploadFile = File(...)):
+    result = await run_in_threadpool(_store_document, file)
+    if result["status"] == "existing":
+        return result
+    document_id = result["document_id"]
+    file_path = result["file_path"]
     client = await Client.connect(settings.temporal_host)
 
     await client.start_workflow(

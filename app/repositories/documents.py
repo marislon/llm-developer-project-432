@@ -7,7 +7,7 @@ def get_document_by_hash(
 ) -> str | None:
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT id FROM documents WHERE sha256 = %s",
+            "SELECT id FROM documents WHERE content_hash = %s",
             (sha256,),
         )
         row = cur.fetchone()
@@ -27,15 +27,15 @@ def create_document(
         cur.execute(
             """
             INSERT INTO documents (
-                id, filename, ext, size_bytes,
-                sha256, storage_path
+                id, filename, kind, size_bytes,
+                content_hash, storage_path
             )
             VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 document_id,
                 filename,
-                ext,
+                ext.lstrip("."),
                 size_bytes,
                 sha256,
                 storage_path,
@@ -75,8 +75,8 @@ def count_fragments(
         cur.execute(
             """
             SELECT COUNT(*)
-            FROM fragments
-            WHERE document_id = %s
+            FROM chunks
+            WHERE doc_id = %s
             """,
             (document_id,),
         )

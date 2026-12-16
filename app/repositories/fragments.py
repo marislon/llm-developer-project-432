@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from app.core.config import settings
 
@@ -23,14 +24,21 @@ def build_filter_conditions(
     conditions = []
     params = []
 
-    for field in ("document_id", "page", "section", "article", "brand"):
+    columns = {
+        "document_id": "doc_id",
+        "page": "(metadata->>'page')::integer",
+        "section": "metadata->>'section'",
+        "article": "metadata->>'articul'",
+        "brand": "metadata->>'brand'",
+    }
+    for field, column in columns.items():
         value = getattr(filters, field)
 
         if value is not None:
-            conditions.append(f"AND {field} = %s")
+            conditions.append(f"AND {column} = %s")
             params.append(value)
     if filters.document_ids is not None:
-        conditions.append("AND document_id = ANY(%s)")
+        conditions.append("AND doc_id = ANY(%s)")
         params.append(filters.document_ids)
     return " ".join(conditions), params
 
@@ -44,25 +52,27 @@ def create_fragment(
     text: str,
     article: str | None = None,
     brand: str | None = None,
+    metadata: dict | None = None,
 ) -> None:
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO fragments (
-                id, document_id, ord, page,
-                section, article, brand, text
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO chunks (id, doc_id, ordinal, text, metadata)
+            VALUES (%s, %s, %s, %s, %s)
             """,
             (
                 fragment_id,
                 document_id,
                 ord,
-                page,
-                section,
-                article,
-                brand,
                 text,
+                Jsonb({
+                    **(metadata or {}),
+                    "doc_id": document_id,
+                    "page": page,
+                    "section": section,
+                    **({"articul": article} if article is not None else {}),
+                    **({"brand": brand} if brand is not None else {}),
+                }),
             ),
         )
 def update_embeddings(
@@ -75,7 +85,7 @@ def update_embeddings(
     with conn.cursor() as cur:
         cur.executemany(
             """
-            UPDATE fragments
+            UPDATE chunks
             SET embedding = %s::vector
             WHERE id = %s
             """,
@@ -102,15 +112,15 @@ def search_by_vector(
             f"""
             SELECT
                 id,
-                document_id,
-                ord,
-                page,
-                section,
-                article,
-                brand,
+                doc_id AS document_id,
+                ordinal AS ord,
+                (metadata->>'page')::integer AS page,
+                COALESCE(metadata->>'section', '') AS section,
+                metadata->>'articul' AS article,
+                metadata->>'brand' AS brand,
                 text,
                 1 - (embedding <=> %s::vector) AS score
-            FROM fragments
+            FROM chunks
             WHERE embedding IS NOT NULL
                 AND 1 - (embedding <=> %s::vector) >= %s
                 {filter_sql}
@@ -142,18 +152,18 @@ def search_by_text(
             f"""
             SELECT
                 id,
-                document_id,
-                ord,
-                page,
-                section,
-                article,
-                brand,
+                doc_id AS document_id,
+                ordinal AS ord,
+                (metadata->>'page')::integer AS page,
+                COALESCE(metadata->>'section', '') AS section,
+                metadata->>'articul' AS article,
+                metadata->>'brand' AS brand,
                 text,
                 ts_rank(
                     search_vector,
                     plainto_tsquery('simple', %s)
                 ) AS score
-            FROM fragments
+            FROM chunks
             WHERE search_vector @@ plainto_tsquery('simple', %s)
                 {filter_sql}
             ORDER BY score DESC, id
@@ -187,7 +197,7 @@ def search_hybrid(
                     ROW_NUMBER() OVER (
                         ORDER BY embedding <=> %s::vector
                     ) AS rank
-                FROM fragments
+                FROM chunks
                 WHERE embedding IS NOT NULL
                     AND 1 - (embedding <=> %s::vector) >= %s
                     {filter_sql}
@@ -203,7 +213,7 @@ def search_hybrid(
                             plainto_tsquery('simple', %s)
                         ) DESC, id
                     ) AS rank
-                FROM fragments
+                FROM chunks
                 WHERE search_vector @@ plainto_tsquery('simple', %s)
                     {filter_sql}
                 ORDER BY rank
@@ -219,16 +229,16 @@ def search_hybrid(
             )
             SELECT
                 f.id,
-                f.document_id,
-                f.ord,
-                f.page,
-                f.section,
-                f.article,
-                f.brand,
+                f.doc_id AS document_id,
+                f.ordinal AS ord,
+                (f.metadata->>'page')::integer AS page,
+                COALESCE(f.metadata->>'section', '') AS section,
+                f.metadata->>'articul' AS article,
+                f.metadata->>'brand' AS brand,
                 f.text,
                 fused.score
             FROM fused
-            JOIN fragments f ON f.id = fused.id
+            JOIN chunks f ON f.id = fused.id
             ORDER BY fused.score DESC, f.id
             LIMIT %s
             """,
@@ -259,7 +269,7 @@ def get_fragments_without_embeddings(
         cur.execute(
             """
             SELECT id, text
-            FROM fragments
+            FROM chunks
             WHERE embedding IS NULL
             ORDER BY id
             LIMIT %s
@@ -278,10 +288,10 @@ def get_document_fragments_without_embeddings(
         cur.execute(
             """
             SELECT id, text
-            FROM fragments
-            WHERE document_id = %s
+            FROM chunks
+            WHERE doc_id = %s
                 AND embedding IS NULL
-            ORDER BY ord
+            ORDER BY ordinal
             LIMIT %s
             """,
             (document_id, limit),
@@ -301,7 +311,7 @@ def get_existing_fragment_ids(
         cur.execute(
             """
             SELECT id
-            FROM fragments
+            FROM chunks
             WHERE id = ANY(%s)
             """,
             (fragment_ids,),
@@ -320,8 +330,8 @@ def get_fragments_by_ids(
     with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
         cur.execute(
             """
-            SELECT id, document_id, page, text
-            FROM fragments
+            SELECT id, doc_id AS document_id, (metadata->>'page')::integer AS page, text
+            FROM chunks
             WHERE id = ANY(%s)
             """,
             (fragment_ids,),

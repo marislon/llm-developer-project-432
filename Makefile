@@ -18,14 +18,13 @@ infra:
 api:
 	uvicorn app.main:app --reload --port 8000
 
-worker:
-	worker: temporal-worker
+worker: temporal-worker
 
 temporal:
 	temporal server start-dev
 
 temporal-worker:
-	python -m app.temporal_worker
+	uv run --locked python -m app.temporal_worker
 
 evaluate:
 	uv run python -m scripts.evaluate $(if $(filter 1,$(FULL)),--full,)

@@ -41,7 +41,8 @@ def split_text(
             break
 
         next_start = max(start + 1, end - overlap)
-        start = find_word_boundary(text, next_start)
+        boundary = find_word_boundary(text, next_start)
+        start = boundary if start < boundary < end else next_start
 
     return chunks
 

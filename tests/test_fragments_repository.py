@@ -19,14 +19,14 @@ def test_create_fragment():
         conn.execute(
             """
             INSERT INTO documents (
-                id, filename, ext, size_bytes, sha256, storage_path, status
+                id, filename, kind, size_bytes, content_hash, storage_path, status
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 document_id,
                 "test_fragment.docx",
-                ".docx",
+                "docx",
                 100,
                 uuid.uuid4().hex,
                 "data/test_fragment.docx",
@@ -48,9 +48,10 @@ def test_create_fragment():
 
             row = conn.execute(
                 """
-                SELECT document_id, ord, page, section,
-                       article, brand, text
-                FROM fragments
+                SELECT doc_id, ordinal, (metadata->>'page')::integer,
+                       metadata->>'section', metadata->>'articul',
+                       metadata->>'brand', text
+                FROM chunks
                 WHERE id = %s
                 """,
                 (fragment_id,),
@@ -78,15 +79,15 @@ def test_get_existing_fragment_ids():
         conn.execute(
             """
             INSERT INTO documents (
-                id, filename, ext, size_bytes,
-                sha256, storage_path, status
+                id, filename, kind, size_bytes,
+                content_hash, storage_path, status
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 document_id,
                 "test_sources.docx",
-                ".docx",
+                "docx",
                 100,
                 uuid.uuid4().hex,
                 "data/test_sources.docx",
@@ -141,15 +142,15 @@ def test_get_fragments_by_ids():
         conn.execute(
             """
             INSERT INTO documents (
-                id, filename, ext, size_bytes,
-                sha256, storage_path, status
+                id, filename, kind, size_bytes,
+                content_hash, storage_path, status
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 document_id,
                 "test_citations.pdf",
-                ".pdf",
+                "pdf",
                 100,
                 uuid.uuid4().hex,
                 "data/test_citations.pdf",

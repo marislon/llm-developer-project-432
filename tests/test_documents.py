@@ -72,7 +72,7 @@ def test_concurrent_document_upload(client, db_pool):
                 """
                 SELECT id, storage_path
                 FROM documents
-                WHERE sha256 = %s
+                WHERE content_hash = %s
                 """,
                 (sha256,),
             ).fetchone()
@@ -97,15 +97,15 @@ def test_update_document_status():
             conn.execute(
                 """
                 INSERT INTO documents (
-                    id, filename, ext, size_bytes,
-                    sha256, storage_path
+                    id, filename, kind, size_bytes,
+                    content_hash, storage_path
                 )
                 VALUES (%s, %s, %s, %s, %s, %s)
                 """,
                 (
                     document_id,
                     "status_test.pdf",
-                    ".pdf",
+                    "pdf",
                     100,
                     uuid4().hex,
                     "test/status_test.pdf",
@@ -142,15 +142,15 @@ def test_scanned_pdf_rejected(db_pool):
         conn.execute(
             """
             INSERT INTO documents (
-                id, filename, ext, size_bytes,
-                sha256, storage_path
+                id, filename, kind, size_bytes,
+                content_hash, storage_path
             )
             VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 document_id,
                 file_path.name,
-                ".pdf",
+                "pdf",
                 file_path.stat().st_size,
                 uuid4().hex,
                 str(file_path),
@@ -193,15 +193,15 @@ def test_text_pdf_processing(db_pool):
         conn.execute(
             """
             INSERT INTO documents (
-                id, filename, ext, size_bytes,
-                sha256, storage_path
+                id, filename, kind, size_bytes,
+                content_hash, storage_path
             )
             VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 document_id,
                 file_path.name,
-                ".pdf",
+                "pdf",
                 file_path.stat().st_size,
                 uuid4().hex,
                 str(file_path),
@@ -223,10 +223,10 @@ def test_text_pdf_processing(db_pool):
 
             fragments = conn.execute(
                 """
-                SELECT ord, page, text
-                FROM fragments
-                WHERE document_id = %s
-                ORDER BY ord
+                SELECT ordinal, (metadata->>'page')::integer, text
+                FROM chunks
+                WHERE doc_id = %s
+                ORDER BY ordinal
                 """,
                 (document_id,),
             ).fetchall()
@@ -269,15 +269,15 @@ def test_xlsx_long_row_not_split(db_pool):
             conn.execute(
                 """
                 INSERT INTO documents (
-                    id, filename, ext, size_bytes,
-                    sha256, storage_path
+                    id, filename, kind, size_bytes,
+                    content_hash, storage_path
                 )
                 VALUES (%s, %s, %s, %s, %s, %s)
                 """,
                 (
                     document_id,
                     file_path.name,
-                    ".xlsx",
+                    "xlsx",
                     file_path.stat().st_size,
                     uuid4().hex,
                     str(file_path),
@@ -291,9 +291,9 @@ def test_xlsx_long_row_not_split(db_pool):
                 fragments = conn.execute(
                     """
                     SELECT text
-                    FROM fragments
-                    WHERE document_id = %s
-                    ORDER BY ord
+                    FROM chunks
+                    WHERE doc_id = %s
+                    ORDER BY ordinal
                     """,
                     (document_id,),
                 ).fetchall()
@@ -315,15 +315,15 @@ def test_docx_text_and_table_preserved():
     file_path = Path("data/blender_kp.docx")
     assert file_path.exists()
 
-    blocks = parse_docx(str(file_path))
+    blocks = parse_docx(file_path.read_bytes())
 
     paragraphs = [
         block for block in blocks
-        if block.section == "paragraph"
+        if block.kind == "text"
     ]
     table_rows = [
         block for block in blocks
-        if block.section == "table"
+        if block.kind == "table"
     ]
 
     assert len(paragraphs) > 0
@@ -357,15 +357,15 @@ def test_get_indexed_document_by_filename():
             conn.execute(
                 """
                 INSERT INTO documents (
-                    id, filename, ext, size_bytes,
-                    sha256, storage_path, status
+                    id, filename, kind, size_bytes,
+                    content_hash, storage_path, status
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     document_id,
                     filename,
-                    ".pdf",
+                    "pdf",
                     100,
                     uuid4().hex,
                     f"test/{filename}",
@@ -403,15 +403,15 @@ def test_get_indexed_document_by_filename_not_indexed():
             conn.execute(
                 """
                 INSERT INTO documents (
-                    id, filename, ext, size_bytes,
-                    sha256, storage_path, status
+                    id, filename, kind, size_bytes,
+                    content_hash, storage_path, status
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     document_id,
                     filename,
-                    ".pdf",
+                    "pdf",
                     100,
                     uuid4().hex,
                     f"test/{filename}",
@@ -443,8 +443,8 @@ def test_get_indexed_document_by_filename_latest():
                 conn.execute(
                     """
                     INSERT INTO documents (
-                        id, filename, ext, size_bytes,
-                        sha256, storage_path, status,
+                        id, filename, kind, size_bytes,
+                        content_hash, storage_path, status,
                         updated_at
                     )
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
@@ -452,7 +452,7 @@ def test_get_indexed_document_by_filename_latest():
                     (
                         document_id,
                         filename,
-                        ".pdf",
+                        "pdf",
                         100,
                         uuid4().hex,
                         f"test/{document_id}.pdf",

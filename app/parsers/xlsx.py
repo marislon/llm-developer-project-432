@@ -1,60 +1,32 @@
-
-from dataclasses import dataclass
+from io import BytesIO
 
 from openpyxl import load_workbook
 
-
-@dataclass
-class XlsxBlock:
-    text: str
-    section: str
-    page: int
-    row: int
+from app.parsers import Block
 
 
-def parse_xlsx(file_path: str) -> list[XlsxBlock]:
-    workbook = load_workbook(
-        file_path,
-        read_only=True,
-        data_only=True,
-    )
-
+def parse_xlsx(data: bytes) -> list[Block]:
+    workbook = load_workbook(BytesIO(data), read_only=True, data_only=True)
     blocks = []
-
-    for sheet in workbook.worksheets:
-
-        rows = sheet.iter_rows(values_only=True)
-        headers = next(rows, None)
-
-        if headers is None:
-            continue
-
-        headers = [
-            str(value).strip() if value is not None else ""
-            for value in headers
-        ]
-
-
-        for row_number, values in enumerate(rows, start=2):
-            fields = [
-                f"{header}: {value}"
-                for header, value in zip(headers, values)
-                if header and value is not None
-            ]
-
-            if not fields:
+    try:
+        for page, sheet in enumerate(workbook.worksheets, start=1):
+            rows = sheet.iter_rows(values_only=True)
+            headers = next(rows, None)
+            if headers is None:
                 continue
-
-
-            blocks.append(
-                XlsxBlock(
-                    text="; ".join(fields),
-                    section=sheet.title,
-                    page=1,
-                    row=row_number,
-                )
-            )
-
-
-    workbook.close()
+            headers = [str(v).strip() if v is not None else "" for v in headers]
+            for row in rows:
+                values = [str(v).strip() if v is not None else "" for v in row]
+                fields = [
+                    f"{header}: {value}"
+                    for header, value in zip(headers, values)
+                    if header and value
+                ]
+                if fields:
+                    blocks.append(Block(
+                        "table", "; ".join(fields), page, sheet.title,
+                        [headers, values],
+                    ))
+    finally:
+        workbook.close()
     return blocks

@@ -1,26 +1,21 @@
-from dataclasses import dataclass
-
 import pymupdf
 
-
-@dataclass
-class PdfPage:
-    text: str
-    page: int
+from app.parsers import Block
 
 
-def parse_pdf(file_path: str) -> list[PdfPage]:
-    pages = []
+class PdfNoTextLayer(Exception):
+    pass
 
-    with pymupdf.open(file_path) as document:
-        for page_number, page in enumerate(document, start=1):
-            text = page.get_text("text")
 
-            pages.append(
-                PdfPage(
-                    text=text,
-                    page=page_number,
-                )
-            )
-
-    return pages
+def parse_pdf(data: bytes) -> list[Block]:
+    with pymupdf.open(stream=data, filetype="pdf") as document:
+        blocks = [
+            Block(kind="text", content=page.get_text("text"),
+                  page=number, section="page")
+            for number, page in enumerate(document, start=1)
+        ]
+    if not any(block.content.strip() for block in blocks):
+        raise PdfNoTextLayer(
+            "PDF не содержит извлекаемого текста (возможно, скан)"
+        )
+    return blocks
