@@ -555,3 +555,20 @@ async def test_run_agent_retry_without_hooks(
             await client.run_agent(agent, "Test prompt")
 
     assert calls == expected_calls
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+async def test_run_agent_without_model_attribute(
+    monkeypatch, anyio_backend
+):
+    agent = SimpleNamespace(name="FakeAgent")
+
+    async def fake_run(agent, prompt):
+        return SimpleNamespace(final_output="Test output")
+
+    monkeypatch.setattr(client, "setup_llm", Mock())
+    monkeypatch.setattr(client.Runner, "run", fake_run)
+
+    result = await client.run_agent(agent, "Test prompt")
+
+    assert result == "Test output"

@@ -121,7 +121,7 @@ async def run_agent(agent: Agent, prompt: str):
             log.info(
                 "llm_agent_completed",
                 agent=agent.name,
-                model=agent.model,
+                model=getattr(agent, "model", None),
                 attempt=attempt,
             )
 
