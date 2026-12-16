@@ -4,7 +4,10 @@ import re
 
 from app.security.pii import mask_pii
 
-_HEADER = re.compile(r'^\[([^\s\[\]|]+)\s*\| filename: .*? \| page: .*? \| section: .*?\]$', re.MULTILINE)
+_HEADER = re.compile(
+    r"^\[([^\s\[\]|]+)[ \t]*\|[ \t]*[^\]\r\n]+\][ \t]*$",
+    re.MULTILINE,
+)
 
 
 def _field(value: object) -> str:

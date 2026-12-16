@@ -39,3 +39,19 @@ def test_context_masks_pii_and_ignores_fake_header():
     )])
     assert "user@example.com" not in context
     assert context_chunk_ids(context) == {"c1"}
+
+def test_context_chunk_ids_hexlet_headers():
+    context = (
+        "[c1 | filename: manual.pdf | page: 2 | section: Specs]\n"
+        "Мощность: 800 Вт.\n\n"
+        "[tstragc1 | blender_test.pdf | стр. 1]\n"
+        "Объём: 1,5 л.\n\n"
+        "[tstragc2 | blender_test.pdf]\n"
+        "Материал: пластик."
+    )
+
+    assert context_chunk_ids(context) == {
+        "c1",
+        "tstragc1",
+        "tstragc2",
+    }
