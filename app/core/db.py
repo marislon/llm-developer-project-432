@@ -20,6 +20,7 @@ def pool() -> ConnectionPool:
                 min_size=1,
                 max_size=5,
                 open=False,
+                kwargs={"autocommit": True},
             )
             new_pool.open()
             _db_pool = new_pool
