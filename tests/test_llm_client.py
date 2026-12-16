@@ -509,3 +509,49 @@ async def test_request_limiter_applied_on_retry(
     assert output == "Test output"
     assert runner_mock.await_count == 2
     assert limiter_mock.await_count == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("anyio_backend", ["asyncio"])
+@pytest.mark.parametrize(
+    ("status_code", "expected_calls"),
+    [(429, 2), (400, 1)],
+)
+async def test_run_agent_retry_without_hooks(
+    monkeypatch, anyio_backend, status_code, expected_calls
+):
+    import httpx
+    from openai import APIStatusError
+
+    agent = Agent(name="TestAgent", model="qwen2.5:3b")
+    calls = 0
+
+    request = httpx.Request("POST", "https://example.com")
+    response = httpx.Response(status_code, request=request)
+
+    async def fake_run(agent, prompt):
+        nonlocal calls
+        calls += 1
+
+        if calls == 1:
+            raise APIStatusError(
+                "Test API error",
+                response=response,
+                body=None,
+            )
+
+        return SimpleNamespace(final_output="Test output")
+
+    monkeypatch.setattr(client, "setup_llm", Mock())
+    monkeypatch.setattr(settings, "llm_max_retries", 3)
+    monkeypatch.setattr(client.Runner, "run", fake_run)
+    monkeypatch.setattr(client.asyncio, "sleep", AsyncMock())
+
+    if status_code == 429:
+        result = await client.run_agent(agent, "Test prompt")
+        assert result == "Test output"
+    else:
+        with pytest.raises(APIStatusError):
+            await client.run_agent(agent, "Test prompt")
+
+    assert calls == expected_calls

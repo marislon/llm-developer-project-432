@@ -4,8 +4,8 @@
 retry-политика, таймаут, различие ошибок 429/5xx/4xx — всё здесь.
 Сервисы вызывают run_agent() и не знают про провайдера.
 """
-
 import asyncio
+import inspect
 import random
 
 from agents import (
@@ -98,10 +98,23 @@ async def run_agent(agent: Agent, prompt: str):
         try:
             await _wait_for_request_slot()
 
-            hooks = LLMCallHooks()
+            parameters = inspect.signature(Runner.run).parameters
+
+            supports_hooks = (
+                    "hooks" in parameters
+                    or any(
+                parameter.kind == inspect.Parameter.VAR_KEYWORD
+                for parameter in parameters.values()
+            )
+            )
+
+            run_kwargs = {}
+
+            if supports_hooks:
+                run_kwargs["hooks"] = LLMCallHooks()
 
             result = await asyncio.wait_for(
-                Runner.run(agent, prompt, hooks=hooks),
+                Runner.run(agent, prompt, **run_kwargs),
                 timeout=settings.llm_timeout_s,
             )
 
