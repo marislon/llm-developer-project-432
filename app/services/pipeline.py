@@ -183,9 +183,9 @@ async def run_pipeline(supplier_text: str, max_attempts: int = 3):
         raise ValueError("max_attempts должен быть от 1 до 3")
 
     feedback: list[str] = []
+    facts = await extract(supplier_text)
 
     for attempt in range(1, max_attempts + 1):
-        facts = await extract(supplier_text)
         draft = await generate(facts, feedback or None)
         report = await critique(facts, draft)
 

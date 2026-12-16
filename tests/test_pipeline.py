@@ -73,13 +73,11 @@ def test_pipeline_regenerates_until_max_attempts(fake_llm):
             verdict="regenerate",
             issues=["заголовок длинный"],
         ),
-        _facts(),
         _draft().model_dump_json(),
         CritiqueReport(
             verdict="regenerate",
             issues=["много воды"],
         ),
-        _facts(),
         _draft().model_dump_json(),
         CritiqueReport(
             verdict="regenerate",
@@ -87,13 +85,15 @@ def test_pipeline_regenerates_until_max_attempts(fake_llm):
         ),
     ]
 
-    draft, attempts, verdict, status = asyncio.run(pipeline.run_pipeline("текст", max_attempts=3))
+    draft, attempts, verdict, status = asyncio.run(
+        pipeline.run_pipeline("текст", max_attempts=3)
+    )
+
     assert verdict == "rejected"
     assert status == "rejected"
-    assert fake_llm["calls"]["n"] == 9
+    assert fake_llm["calls"]["n"] == 7
     assert attempts == 3
     assert draft is not None
-
 
 def test_run_agent_retries_on_429(monkeypatch):
     """429 → пауза → повтор. 4xx без повтора — см. test_run_agent_no_retry_on_4xx."""
