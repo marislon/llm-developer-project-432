@@ -56,6 +56,12 @@ PHONE_PATTERN = re.compile(
 
 INN_PATTERN = re.compile(r"(?<!\w)(?:[0-9]{12}|[0-9]{10})(?!\w)")
 
+LABELED_INN_PATTERN = re.compile(
+    r"\bИНН(?:[ \t]+компании)?[ \t]*:?[ \t]*"
+    r"([0-9]{12}|[0-9]{10})(?!\w)",
+    re.IGNORECASE,
+)
+
 CARD_PATTERN = re.compile(
     r"(?<!\w)"
     r"(?:[0-9][ \t-]?){12,18}[0-9]"
@@ -212,8 +218,6 @@ def _collect_matches(text: str) -> list[_PIIMatch]:
             )
         )
 
-    matches.extend(_collect_phone_matches(text))
-
     for match in INN_PATTERN.finditer(text):
         if is_valid_inn(match.group()):
             matches.append(
@@ -223,6 +227,20 @@ def _collect_matches(text: str) -> list[_PIIMatch]:
                     end=match.end(),
                 )
             )
+
+    labeled_inn_spans = [
+        match.span(1)
+        for match in LABELED_INN_PATTERN.finditer(text)
+    ]
+
+    matches.extend(
+        match
+        for match in _collect_phone_matches(text)
+        if not any(
+            match.start >= start and match.end <= end
+            for start, end in labeled_inn_spans
+        )
+    )
 
     matches.extend(_collect_card_matches(text))
 

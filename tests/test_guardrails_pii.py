@@ -64,3 +64,34 @@ def test_clean_text_is_not_modified():
 def test_empty_text():
     assert mask_pii("") == ("", [])
     assert not contains_pii("")
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "ИНН компании: 7712345671",
+            "ИНН компании: [INN_1]",
+        ),
+        (
+            "ИНН 7712345671",
+            "ИНН [INN_1]",
+        ),
+    ],
+)
+def test_inn_priority_over_phone(text, expected):
+    masked_text, entities = mask_pii(text)
+
+    assert masked_text == expected
+    assert len(entities) == 1
+    assert entities[0].kind == "inn"
+    assert entities[0].placeholder == "[INN_1]"
+
+
+def test_invalid_labeled_inn_is_not_masked_as_phone():
+    text = "ИНН 7712345672"
+
+    masked_text, entities = mask_pii(text)
+
+    assert masked_text == text
+    assert entities == []
+    assert not contains_pii(text)
