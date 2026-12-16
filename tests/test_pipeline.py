@@ -281,3 +281,15 @@ def test_field_repair_uses_cheap_model(fake_llm, monkeypatch):
     ]
 
     assert pipeline.generator_agent.model == "test-main-model"
+
+def test_supplier_facts_without_product_name():
+    facts = SupplierFacts.model_validate(
+        {
+            "characteristics": {"Мощность": "800 Вт"},
+            "missing_fields": ["Вес"],
+        }
+    )
+
+    assert facts.product_name == ""
+    assert facts.characteristics == {"Мощность": "800 Вт"}
+    assert facts.missing_fields == ["Вес"]

@@ -13,6 +13,7 @@ class SupplierFacts(BaseModel):
     """Результат extractor-агента: структурированные факты из текста поставщика."""
 
     product_name: str = Field(
+        default="",
         description="Название товара из текста поставщика"
     )
     characteristics: dict[str, str] = Field(
