@@ -39,16 +39,14 @@ flowchart TD
 - Доступ к модели [google/embeddinggemma-300m](https://huggingface.co/google/embeddinggemma-300m). При необходимости примите условия доступа на Hugging Face и выполните `hf auth login` после установки зависимостей.
 - Свободные порты 5435, 5672, 15672, 7233, 8233, 8000.
 
-Ориентир запуска — 15 минут при готовых инструментах, доступах и кэшах. Первичная загрузка образов, пакетов и модели может занять больше времени; чистый запуск ещё подлежит проверке.
+Ориентир запуска — 15 минут при готовых инструментах, доступах и кэшах. Первичная загрузка образов, пакетов и модели может занять больше времени; независимый запуск по README ещё подлежит проверке.
 
 ### 2. Установка
 
 ```powershell
 git clone https://github.com/marislon/llm-developer-project-432.git
 cd llm-developer-project-432
-uv venv --python 3.12
-uv pip install -r requirements-dev.txt
-uv pip check
+uv sync --locked
 Copy-Item .env.example .env
 ```
 
@@ -63,6 +61,7 @@ Copy-Item .env.example .env
 | `LLM_DISABLE_THINKING`, `LLM_TEMPERATURE` | Параметры генерации |
 | `LLM_PRICING` | JSON с тарифами USD за миллион входных и выходных токенов |
 | `LLM_TIMEOUT_S`, `LLM_MAX_RETRIES` | Тайм-аут и максимум попыток вызова |
+| `LLM_MIN_REQUEST_INTERVAL_S` | Минимальный интервал между попытками агента в секундах (21 в шаблоне; 0 отключает ограничение) |
 | `CONFIDENCE_THRESHOLD` | Порог уверенности |
 | `PG_PORT`, `DATABASE_URL` | Порт Docker и строка подключения PostgreSQL |
 | `TEMPORAL_HOST`, `TEMPORAL_TASK_QUEUE` | Адрес и очередь Temporal |
@@ -79,10 +78,11 @@ docker compose up -d
 docker compose ps
 ```
 
-Дождитесь состояния healthy у PostgreSQL и Temporal. Затем:
+Дождитесь состояния healthy у PostgreSQL и Temporal. Затем выполните `make setup`, если GNU Make доступен. Эта цель выполняет `uv sync --locked` и применяет миграции. В Windows PowerShell без Make выполните эквивалентные команды:
 
 ```powershell
-uv run python -m scripts.migrate
+uv sync --locked
+uv run --locked python -m app.core.migrate
 ```
 
 Миграции из `db/migrations/` применяются по порядку, уже применённые версии пропускаются. Не требуется вручную выполнять `schema.sql`.
@@ -92,13 +92,13 @@ uv run python -m scripts.migrate
 Терминал 1:
 
 ```powershell
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Терминал 2:
 
 ```powershell
-uv run python -m app.temporal_worker
+uv run --locked python -m app.temporal_worker
 ```
 
 Терминал 3:
@@ -175,10 +175,10 @@ docker compose exec -T postgres psql -U card -d card -c "SELECT model, COUNT(*) 
 ## Тестирование и оценка качества
 
 ```powershell
-uv run python -m pytest -q
+uv run --locked python -m pytest -q
 ```
 
-Для проверки стиля при необходимости установите Ruff (`uv pip install ruff`) и выполните `uv run ruff check .`.
+Для проверки стиля выполните `uvx ruff check .`.
 
 Эталонный набор — `data/golden_cards.json`. Перед оценкой загрузите через `/documents` все необходимые файлы из `data/` и проверьте статус каждого:
 
@@ -191,7 +191,7 @@ uv run python -m pytest -q
 | `boiler_scan.pdf` | Скан без текстового слоя |
 
 ```powershell
-uv run python -m scripts.evaluate --full --output reports/evaluation.json
+uv run --locked python -m scripts.evaluate --full --output reports/evaluation.json
 ```
 
 Без `--full` используется основной набор. Скрипт оценивает уже индексированные документы, не загружает их самостоятельно и запускает отдельный RAG-пайплайн с LLM-судьёй, а не Temporal workflow. Неиндексированные документы получают `skipped`; такие случаи нельзя считать успешными. Оценка вызывает платный API.
@@ -218,9 +218,9 @@ uv run python -m scripts.evaluate --full --output reports/evaluation.json
 
 - OCR не реализован: PDF без текстового слоя может не индексироваться.
 - Основная и вспомогательная модели в текущем шаблоне совпадают; экономия за счёт разных моделей не подтверждена.
-- Иногда критик возвращает неполный отчёт без источников. Контрольный прогон восстановился после повторов, но первопричина не установлена.
+- Отчёт критика может не содержать собственных ссылок. Если ссылки представлены, они проверяются на принадлежность контексту и существование в БД. Для черновика карточки ссылки остаются обязательными.
 - Метрики и результаты зависят от модели, контекста и настроек; Guardrails не гарантируют обнаружение всех атак и всех PII.
-- Чистый запуск и полный итоговый прогон ещё предстоит подтвердить.
+- Все восемь миграций проверены на чистой базе; повторный запуск пропускает все восемь. Независимый запуск по README и единый непрерывный полный итоговый прогон ещё не подтверждены.
 
 ## Остановка
 
