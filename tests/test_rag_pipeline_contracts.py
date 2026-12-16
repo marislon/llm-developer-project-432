@@ -7,6 +7,7 @@ from app.services import rag_pipeline as pipeline
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('critic_has_sources', [True, False])
 @pytest.mark.parametrize(
     ('references', 'confidence', 'existing', 'expected_attempts', 'expected_status'),
     [
@@ -18,7 +19,8 @@ from app.services import rag_pipeline as pipeline
     ],
 )
 async def test_pipeline_contract(
-    monkeypatch, references, confidence, existing, expected_attempts, expected_status
+    monkeypatch, references, confidence, existing,
+    expected_attempts, expected_status, critic_has_sources
 ):
     context = build_context([
         {'chunk_id': 'c1', 'text': 'Мощность 800 Вт.', 'metadata': {}, 'filename': 'spec.pdf'},
@@ -34,7 +36,10 @@ async def test_pipeline_contract(
     async def run_agent(agent, prompt):
         if agent.name == 'Critic':
             critic_calls.append(prompt)
-            return CritiqueReport(verdict='approve', sources=[{'chunk_id': 'c1'}])
+            return CritiqueReport(
+                verdict='approve',
+                sources=[{'chunk_id': 'c1'}] if critic_has_sources else [],
+            )
         prompts.append(prompt)
         ref = references[min(len(prompts) - 1, len(references) - 1)]
         return CardDraft(
@@ -64,3 +69,45 @@ async def test_pipeline_contract(
     assert len(prompts) == expected_attempts
     if references[0] == 'fake':
         assert 'fake' in prompts[1]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('critic_ref', ['fake', 'c2'])
+async def test_pipeline_rejects_invalid_critic_sources(
+    monkeypatch, critic_ref
+):
+    context = build_context([
+        {
+            'chunk_id': chunk_id,
+            'text': 'Product specification.',
+            'metadata': {},
+            'filename': 'spec.pdf',
+        }
+        for chunk_id in ['c1', 'c2']
+    ])
+
+    async def retrieve(query, doc_ids=None):
+        return context, {'blocked': False}
+
+    async def run_agent(agent, prompt):
+        if agent.name == 'Critic':
+            return CritiqueReport(
+                verdict='approve',
+                sources=[{'chunk_id': critic_ref}],
+            )
+        return CardDraft(
+            title='Blender',
+            description='Power 800 W.',
+            confidence=0.9,
+            sources=[{'chunk_id': 'c1'}],
+        )
+
+    monkeypatch.setattr(
+        pipeline, 'retrieve_context_async', retrieve
+    )
+    monkeypatch.setattr(pipeline, 'run_agent', run_agent)
+    monkeypatch.setattr(
+        pipeline, '_existing', lambda ids: {'c1'}.intersection(ids)
+    )
+
+    with pytest.raises(pipeline.SourceValidationError):
+        await pipeline.run_rag_pipeline('Blender')

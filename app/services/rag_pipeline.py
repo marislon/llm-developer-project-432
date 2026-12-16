@@ -100,7 +100,11 @@ async def run_rag_pipeline(
         report = out if isinstance(out, CritiqueReport) else CritiqueReport.model_validate(
             parse_llm_json(out)
         )
-        source_errors = await _source_errors(report.sources, allowed)
+        source_errors = (
+            await _source_errors(report.sources, allowed)
+            if report.sources
+            else []
+        )
         if source_errors:
             feedback = report.issues + source_errors
             continue
