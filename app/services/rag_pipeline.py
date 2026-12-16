@@ -2,15 +2,13 @@
 
 import asyncio
 
-import psycopg
-
 from app.agents.prompts import (
     rag_critic_agent,
     rag_critic_prompt,
     rag_generator_agent,
     rag_generator_prompt,
 )
-from app.core.config import settings
+from app.core.db import connection
 from app.guardrails import guard_context
 from app.guardrails.pii import mask_pii
 from app.llm.client import run_agent
@@ -27,7 +25,7 @@ class SourceValidationError(Exception):
 
 
 def _retrieve(query, doc_ids):
-    with psycopg.connect(settings.database_url) as conn:
+    with connection() as conn:
         rows = search_hybrid(conn, query, doc_ids=doc_ids)
         details = get_chunks_by_ids(conn, [str(row['chunk_id']) for row in rows])
     return [
@@ -53,7 +51,7 @@ async def retrieve_context_async(query: str, doc_ids: list[str] | None = None):
 
 
 def _existing(ids):
-    with psycopg.connect(settings.database_url) as conn:
+    with connection() as conn:
         return set(get_chunks_by_ids(conn, sorted(ids)))
 
 
