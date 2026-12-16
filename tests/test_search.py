@@ -194,3 +194,16 @@ def test_hybrid_search_multiple_documents(search_data):
     assert len(results) == 4
     assert {row["id"] for row in results} == expected_ids
     assert {row["document_id"] for row in results} == set(document_ids)
+
+
+def test_russian_fts_generated_column(search_data):
+    conn, document_id, ids = search_data
+    rows = conn.execute(
+        """
+        SELECT id FROM chunks
+        WHERE doc_id = %s
+          AND search_vector @@ plainto_tsquery('russian', 'чайники')
+        """,
+        (document_id,),
+    ).fetchall()
+    assert {row[0] for row in rows} == {ids['both'], ids['lexical']}

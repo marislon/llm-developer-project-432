@@ -119,6 +119,7 @@ def search_by_vector(
                 metadata->>'articul' AS article,
                 metadata->>'brand' AS brand,
                 text,
+                metadata,
                 1 - (embedding <=> %s::vector) AS score
             FROM chunks
             WHERE embedding IS NOT NULL
@@ -159,12 +160,13 @@ def search_by_text(
                 metadata->>'articul' AS article,
                 metadata->>'brand' AS brand,
                 text,
+                metadata,
                 ts_rank(
                     search_vector,
-                    plainto_tsquery('simple', %s)
+                    plainto_tsquery('russian', %s)
                 ) AS score
             FROM chunks
-            WHERE search_vector @@ plainto_tsquery('simple', %s)
+            WHERE search_vector @@ plainto_tsquery('russian', %s)
                 {filter_sql}
             ORDER BY score DESC, id
             LIMIT %s
@@ -210,11 +212,11 @@ def search_hybrid(
                     ROW_NUMBER() OVER (
                         ORDER BY ts_rank(
                             search_vector,
-                            plainto_tsquery('simple', %s)
+                            plainto_tsquery('russian', %s)
                         ) DESC, id
                     ) AS rank
                 FROM chunks
-                WHERE search_vector @@ plainto_tsquery('simple', %s)
+                WHERE search_vector @@ plainto_tsquery('russian', %s)
                     {filter_sql}
                 ORDER BY rank
                 LIMIT %s
@@ -236,6 +238,7 @@ def search_hybrid(
                 f.metadata->>'articul' AS article,
                 f.metadata->>'brand' AS brand,
                 f.text,
+                f.metadata,
                 fused.score
             FROM fused
             JOIN chunks f ON f.id = fused.id

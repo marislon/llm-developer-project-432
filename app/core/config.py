@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -42,11 +42,19 @@ class Settings(BaseSettings):
     llm_min_request_interval_s: float = Field(default=0.0, ge=0.0)
     confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
     embedding_model: str = "google/embeddinggemma-300m"
-    embedding_dimension: int = Field(default=768, gt=0)
+    embed_dim: int = Field(
+        default=768, gt=0,
+        validation_alias=AliasChoices("embed_dim", "embedding_dimension"),
+    )
     embedding_device: str = "cpu"
     embedding_batch_size: int = Field(default=32, gt=0)
     search_similarity_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
 
     suspicious_chunk_limit: int = Field(default=2, ge=0)
+
+    @property
+    def embedding_dimension(self) -> int:
+        return self.embed_dim
+
 
 settings = Settings()

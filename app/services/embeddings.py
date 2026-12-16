@@ -34,7 +34,7 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
         show_progress_bar=False,
     )
 
-    if embeddings.shape[1] != settings.embedding_dimension:
+    if embeddings.shape[1] != settings.embed_dim:
         raise ValueError("Unexpected embedding dimension")
 
     return embeddings.tolist()
@@ -49,7 +49,7 @@ def embed_query(text: str) -> list[float]:
         show_progress_bar=False,
     )
 
-    if embedding.shape[0] != settings.embedding_dimension:
+    if embedding.shape[0] != settings.embed_dim:
         raise ValueError("Unexpected embedding dimension")
 
     return embedding.tolist()
