@@ -1,20 +1,30 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from threading import Lock
 
 import psycopg
 from psycopg_pool import ConnectionPool
 
 from app.core.config import settings
 
-_db_pool = ConnectionPool(
-    conninfo=settings.database_url,
-    min_size=1,
-    max_size=5,
-    open=False,
-)
+_db_pool: ConnectionPool | None = None
+_pool_lock = Lock()
+
 
 def pool() -> ConnectionPool:
-    return _db_pool
+    global _db_pool
+    with _pool_lock:
+        if _db_pool is None or _db_pool.closed:
+            new_pool = ConnectionPool(
+                conninfo=settings.database_url,
+                min_size=1,
+                max_size=5,
+                open=False,
+            )
+            new_pool.open()
+            _db_pool = new_pool
+        return _db_pool
+
 
 @contextmanager
 def connection() -> Iterator[psycopg.Connection]:
