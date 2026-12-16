@@ -475,14 +475,18 @@ class DocumentCardWorkflow:
             )
 
             try:
-                critic_source_errors = await workflow.execute_activity(
-                    validate_sources_activity,
-                    args=[
-                        report["sources"],
-                        context["fragment_ids"],
-                    ],
-                    start_to_close_timeout=timedelta(seconds=30),
-                    retry_policy=RetryPolicy(maximum_attempts=3),
+                critic_source_errors = (
+                    await workflow.execute_activity(
+                        validate_sources_activity,
+                        args=[
+                            report["sources"],
+                            context["fragment_ids"],
+                        ],
+                        start_to_close_timeout=timedelta(seconds=30),
+                        retry_policy=RetryPolicy(maximum_attempts=3),
+                    )
+                    if report["sources"]
+                    else []
                 )
             except ActivityError as exc:
                 await self._set_job_status(

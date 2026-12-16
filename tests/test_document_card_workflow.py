@@ -172,6 +172,9 @@ async def mock_critique_from_context_activity(
     draft = CardDraft.model_validate_json(draft_json)
     sources = draft.sources
 
+    if product_hint == "critic_without_sources":
+        sources = []
+
     if product_hint == "invalid_critic_source" and draft.title == "Электрический чайник":
         sources = [
             SourceReference(fragment_id="fake-critic-id"),
@@ -199,6 +202,7 @@ async def mock_critique_from_context_activity(
     "product_hint, expected_status, expected_confidence, expected_attempts",
     [
         ("Электрический чайник", "approved", 0.85, 1),
+        ("critic_without_sources", "approved", 0.85, 1),
         ("low_confidence", "approved", 0.5, 1),
         ("invalid_source", "approved", 0.85, 2),
         ("invalid_critic_source", "approved", 0.85, 2),
@@ -208,6 +212,7 @@ async def mock_critique_from_context_activity(
     ],
     ids=[
         "approved",
+        "critic_without_sources",
         "low_confidence",
         "invalid_source",
         "invalid_critic_source",
@@ -311,7 +316,10 @@ async def test_document_card_workflow(
                     env.client.data_converter,
                 )
 
-                if product_hint == "Электрический чайник":
+                if product_hint in (
+                    "Электрический чайник",
+                    "critic_without_sources",
+                ):
                     assert statuses == [
                         "retrieving",
                         "generating",
