@@ -112,11 +112,18 @@ async def guard_context(
     )
 
     for index, chunk in enumerate(chunks):
+        raw_chunk_id = None
+
+        if isinstance(chunk, dict):
+            raw_chunk_id = chunk.get("id")
+
+            if raw_chunk_id is None:
+                raw_chunk_id = chunk.get("chunk_id")
+
         if (
-            not isinstance(chunk, dict)
-            or "id" not in chunk
-            or chunk["id"] is None
-            or not isinstance(chunk.get("text"), str)
+                not isinstance(chunk, dict)
+                or raw_chunk_id is None
+                or not isinstance(chunk.get("text"), str)
         ):
             _register_excluded_chunk(
                 report,
@@ -126,7 +133,7 @@ async def guard_context(
             )
             continue
 
-        chunk_id = str(chunk["id"])
+        chunk_id = str(raw_chunk_id)
 
         page = chunk.get("page")
 
