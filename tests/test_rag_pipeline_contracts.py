@@ -1,5 +1,6 @@
 import pytest
 
+from app.core.config import settings
 from app.rag.context import build_context
 from app.schemas import CardDraft, CritiqueReport
 from app.services import rag_pipeline as pipeline
@@ -44,7 +45,7 @@ async def test_pipeline_contract(
     monkeypatch.setattr(pipeline, 'retrieve_context_async', retrieve)
     monkeypatch.setattr(pipeline, 'run_agent', run_agent)
     monkeypatch.setattr(pipeline, '_existing', lambda ids: existing.intersection(ids))
-    monkeypatch.setattr(pipeline.settings, 'confidence_threshold', 0.7)
+    monkeypatch.setattr(settings, 'confidence_threshold', 0.7)
 
     if expected_status is None:
         with pytest.raises(pipeline.SourceValidationError):

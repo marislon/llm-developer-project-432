@@ -14,6 +14,7 @@ from app.guardrails.pii import mask_pii
 from app.llm.client import run_agent
 from app.rag.context import build_context, context_chunk_ids
 from app.repositories.chunks import get_chunks_by_ids, search_hybrid
+from app.repositories.fragments import get_existing_fragment_ids
 from app.schemas import CritiqueReport
 from app.services.json_utils import parse_llm_json
 from app.services.output_guard import check_card
@@ -52,7 +53,7 @@ async def retrieve_context_async(query: str, doc_ids: list[str] | None = None):
 
 def _existing(ids):
     with connection() as conn:
-        return set(get_chunks_by_ids(conn, sorted(ids)))
+        return get_existing_fragment_ids(conn, sorted(ids))
 
 
 async def _source_errors(sources, allowed):
