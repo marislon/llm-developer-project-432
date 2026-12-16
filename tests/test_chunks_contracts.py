@@ -83,3 +83,17 @@ def test_hybrid_contract(contract_data):
 def test_missing_document(contract_data, search):
     conn, _, _ = contract_data
     assert search(conn, "чайник", doc_ids=[str(uuid.uuid4())]) == []
+
+
+def test_get_chunks_by_ids(contract_data):
+    conn, doc_id, ids = contract_data
+    rows = chunks.get_chunks_by_ids(conn, [ids[0], ids[0], ids[1], str(uuid.uuid4())])
+    assert set(rows) == {ids[0], ids[1]}
+    assert rows[ids[0]]["chunk_id"] == ids[0]
+    assert rows[ids[0]]["text"] == "Мощность двигателя"
+    assert rows[ids[0]]["metadata"]["doc_id"] == doc_id
+    assert rows[ids[0]]["filename"] == "test_search.docx"
+
+
+def test_get_chunks_by_ids_empty():
+    assert chunks.get_chunks_by_ids(None, []) == {}
